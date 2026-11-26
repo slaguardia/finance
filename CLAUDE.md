@@ -27,6 +27,17 @@ type, issuer and doc_date with `PATCH`).
 
 `GET /api/overview` → `gaps` is the check-in list.
 
+## Transactions and the bank feed
+
+Balances and cash/card transactions arrive daily from SimpleFIN (`feed.ts`);
+sorting lives in `transactions.ts`, spending math in `calc.ts`. At a check-in,
+sort what's uncategorized (`GET /api/transactions?uncategorized=1`): add a rule
+(`POST /api/rules`) for any merchant that recurs, `POST /api/transactions/categorize`
+for one-offs. For a card the feed can't reach, read the statement's transactions
+into `POST /api/transactions` (money out negative) with the statement's
+`document_id`. SimpleFIN disables access that asks more than about 24 times a
+day: never loop `POST /api/feed/sync`. Never log or print `simplefin.json`.
+
 ## The Claude connector and the backlog
 
 `/mcp` (`backend/src/mcp.ts`) lets a Claude chat with an access key read the

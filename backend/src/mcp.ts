@@ -3,7 +3,7 @@
 // header). The edge lets /mcp through without the Google login, so the key is
 // the only lock. Tools read the record, make safe edits (balances, bills,
 // income, accounts), file documents the chat was shown into the catalog, and keep
-// the app's backlog. Nothing here deletes, and stored files never leave: a leaked
+// the app's backlog, and sort transactions to help cut spending. Nothing here deletes, and stored files never leave: a leaked
 // key must not hand over tax forms. Each tool calls this app's own /api, so
 // writes get the same checks, activity lines and live refresh as the dashboard,
 // tagged "via Claude".
@@ -71,7 +71,12 @@ function server(): McpServer {
       "catalog_document with type (e.g. Statement, Bill, Pay stub, W-2, 1099-INT), issuer, doc_date and a short description. " +
       "3. Apply it, passing document_id: log_balance (new account first with add_account), set_balance_breakdown for splits like Roth vs pre-tax, update_bill or report_bill_payment, update_income. " +
       "If a value conflicts with what's stored, say what's there vs the document and use the document's figure unless it's clearly older. " +
-      "4. mark_document_filed with exactly what changed. 5. Tell him in a few lines what it was, what changed, and anything needing attention (a due date, a price increase, an odd charge).",
+      "4. mark_document_filed with exactly what changed. 5. Tell him in a few lines what it was, what changed, and anything needing attention (a due date, a price increase, an odd charge).\n\n" +
+      "Spending: transactions come in daily from his bank feed (cash and card accounts). Start with get_spending. " +
+      "To sort what's uncategorized, list_transactions with uncategorized_only, then add_category_rule for any merchant that recurs (preferred, since it sorts future ones too) or categorize_transactions for one-offs. " +
+      "Transfer (between his own accounts, card payments) and Income don't count as spending. " +
+      "For a card the feed can't reach, read its statement and add_statement_transactions (money out negative), then mark the document filed. " +
+      "When helping him cut spending, point at specific merchants and amounts, and repeating charges that aren't in his budget.",
   });
 
   // --- reads ---
@@ -172,6 +177,47 @@ function server(): McpServer {
     description: "Last step of filing: record exactly what the document changed (e.g. 'Ally savings 2026-10-31 → $9,412.18'). It then shows as filed.",
     inputSchema: { id: z.number().int(), applied_to: z.string().min(3) },
   }, ({ id, applied_to }) => reply(unfiled(id).then(() => api("PATCH", `/api/documents/${id}`, { applied_to })).then(() => ({ ok: true, id, applied_to }))));
+
+  // --- transactions and spending ---
+  s.registerTool("get_spending", {
+    description: "Spending by month and category, this month against the three before it, top merchants of the last 90 days, charges that repeat monthly (and whether each is in the budget), and how many transactions are uncategorized. Plus the bank feed's status.",
+    inputSchema: { months: z.number().int().min(2).max(24).optional().describe("How many months back (default 6)") },
+    annotations: { readOnlyHint: true },
+  }, ({ months }) => reply(Promise.all([api("GET", `/api/spending?months=${months ?? 6}`), api("GET", "/api/feed")]).then(([sp, f]) => {
+    const feed = f as { connected: boolean; last_sync_at: string | null; last_error: string | null; accounts: { name: string; org: string | null; account_id: string | null; ignored: number; error: string | null }[] };
+    return { ...(sp as object), bank_feed: { connected: feed.connected, last_sync_at: feed.last_sync_at, last_error: feed.last_error,
+      accounts: feed.accounts.map(({ name, org, account_id, ignored, error }) => ({ name, org, account_id, tracked: !!account_id && !ignored, error })) } };
+  })));
+  s.registerTool("list_transactions", {
+    description: "Transactions, newest first. Amounts: money out is negative. Filter by date range, account, category, uncategorized, or text in the description or payee.",
+    inputSchema: {
+      from: DATE.optional(), to: DATE.optional(), account_id: z.string().optional(), category: z.string().optional(),
+      uncategorized_only: z.boolean().optional(), search: z.string().optional(), limit: z.number().int().min(1).max(1000).optional(),
+    },
+    annotations: { readOnlyHint: true },
+  }, ({ uncategorized_only, search, ...f }) => {
+    const q = new URLSearchParams(Object.entries(defined({ ...f, q: search, uncategorized: uncategorized_only ? "1" : undefined })).map(([k, v]): [string, string] => [k, String(v)]));
+    return reply(api("GET", `/api/transactions?${q}`));
+  });
+  s.registerTool("categorize_transactions", {
+    description: "Set the category of specific transactions by hand (it sticks; rules won't change it). Use Transfer for money between his own accounts and Income for money in.",
+    inputSchema: { ids: z.array(z.number().int()).min(1).max(500), category: z.string().min(2).max(40).describe("Usually one of the categories list_transactions returns") },
+  }, (a) => reply(api("POST", "/api/transactions/categorize", a)));
+  s.registerTool("list_category_rules", {
+    description: "The rules that sort transactions: anything whose payee, description or memo contains the pattern gets the category.",
+    annotations: { readOnlyHint: true },
+  }, () => reply(api("GET", "/api/rules")));
+  s.registerTool("add_category_rule", {
+    description: "Sort every transaction (past and future) whose payee, description or memo contains the pattern, case-insensitive, except ones set by hand. Same pattern again changes its category.",
+    inputSchema: { pattern: z.string().min(3).max(80).describe("e.g. 'UBER EATS' or 'NETFLIX'"), category: z.string().min(2).max(40) },
+  }, (a) => reply(api("POST", "/api/rules", a)));
+  s.registerTool("add_statement_transactions", {
+    description: "Add transactions read off a statement, for an account the bank feed can't reach. Ones already stored are skipped. Money out (charges) negative, money in (payments, refunds) positive.",
+    inputSchema: {
+      account_id: z.string(), document_id: z.number().int().optional().describe("The statement's catalog entry"),
+      transactions: z.array(z.object({ posted: DATE, amount: z.number(), description: z.string().min(1), payee: z.string().optional() })).min(1).max(1000),
+    },
+  }, (a) => reply(api("POST", "/api/transactions", defined(a))));
 
   // --- the app's backlog ---
   s.registerTool("list_backlog", {

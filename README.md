@@ -26,6 +26,30 @@ database is the record.
 Every document gets a catalog row recording what it changed, and the file itself
 is stored and backed up. Every change goes in an activity log.
 
+## The bank feed
+
+Statements are optional once the bank feed is on. It connects through
+[SimpleFIN Bridge](https://beta-bridge.simplefin.org/) (a read-only feed, $15 a
+year, built on MX): you connect your banks in Bridge, paste its one-time setup
+token on the Accounts page, and match each feed account to one of yours. Once a
+day the app logs each matched account's balance (one point per month, the latest
+wins, and a balance typed or filed from a statement that day wins over the
+feed's) and pulls new transactions for cash and card accounts. The first sync
+for a newly matched account pulls about a year of history. The access URL the
+token turns into is a credential: it lives in `DATA_DIR/simplefin.json` (mode
+600) and never reaches the PWA, the connector or the backups. Problems
+(SimpleFIN errors, a bank that needs you to sign in again, unmatched accounts)
+show up in the overview's "needs updating" list. For a card the feed can't
+reach, its statement's transactions can be added by hand or by an agent
+(`POST /api/transactions`); when the feed later covers it, feed rows take those
+over instead of duplicating them.
+
+Transactions are sorted into categories automatically: a category picked by
+hand always wins, then rules ("anything containing UBER EATS is Dining"), then
+money moving between two tracked accounts (Transfer), money into a cash account
+(Income), then the merchant category code the bank sent. Spending is money out
+of cash and card accounts, less refunds, without Transfer and Income.
+
 ## What it shows
 
 - **Overview:** a greeting, net worth and its change, debt left, take-home, fixed bills and
@@ -33,13 +57,18 @@ is stored and backed up. Every change goes in an activity log.
   charts for net worth and card balances,
   plus a "needs updating" list (accounts not logged recently, bills missing an
   amount or due date) and what's due in the next two weeks.
-- **Accounts:** every account by type with its latest balance, a form to log a
+- **Accounts:** every account by type with its latest balance, the bank feed
+  (connect, match accounts, sync now, disconnect), a form to log a
   set of month-end balances, and a history chart and table for each account,
   plus its latest breakdown (e.g. Roth vs pre-tax) when a statement gives one.
 - **Budget:** income and recurring payments, all editable in place, with any
   payment missing an amount or due date highlighted, plus a
   "Rent & utilities" card for bills paid outside any statement (Venmo, cash):
   report each month's amount, with the receipt, and see the last six months.
+- **Spending:** this month by category against the three months before it,
+  spending by month, charges that repeat at a steady amount (flagged when they
+  aren't in the Budget, which catches forgotten subscriptions), top merchants,
+  every transaction (searchable, category editable in place) and the sorting rules.
 - **Debt:** each loan's balance, rate and status, the payoff chart, and the
   interest accruing each month.
 - **Documents:** a grid of which statements are on file for each account, month
@@ -84,12 +113,15 @@ debt.
 | Table | Holds |
 |---|---|
 | `accounts` | id (slug), name, kind (`cash` `investment` `retirement` `insurance` `card` `loan`), institution, last 4, closed |
-| `balances` | account, as-of date, balance, rate (APR %), source document |
+| `balances` | account, as-of date, balance, rate (APR %), source document, `source` (`feed` when the bank feed logged it) |
 | `period_notes` | a note for a date ("holiday travel"), shown with that date's balances |
 | `recurring` | name, how often (`weekly`, `biweekly`, `monthly`, `quarterly`, `semiannually`, `annually`), amount, due day (+ a month it falls in, for quarterly and longer) or a start date (weekly / every two weeks), category, active |
 | `income` | label, amount, per `week`/`month`/`year` |
 | `breakdowns` | how an account's balance splits on a date, in named groups (a 401(k) by Roth / pre-tax, by who put it in, by fund) |
 | `documents` | dates, type, issuer, description, amount, what it was applied to, notes, stored file or external link |
+| `feed_accounts` | each account the bank feed reports, which of ours it is (or ignored), its last balance and any error |
+| `transactions` | account, posted date, amount (money out negative), description, payee, memo, merchant code, category and how it was set, notes, feed ids or source document |
+| `category_rules` | text to match → category |
 | `activity` | timestamped one-line summary of every change |
 
 ## API
@@ -115,6 +147,17 @@ PUT    /api/documents/:id/file           raw body, Content-Type + X-Filename hea
 GET    /api/documents/:id/file
 GET    /api/documents/export?since=YYYY-MM-DD   every stored statement since that date, as a zip
 POST   /api/import                       {accounts, balances, notes, recurring, income, documents, source?}
+GET    /api/feed                         bank feed status and its accounts (never the access URL)
+POST   /api/feed/connect                 {token}  claim a SimpleFIN setup token, then sync
+POST   /api/feed/sync                    pull now (at most once a minute; it also runs daily after FEED_HOUR)
+PATCH  /api/feed/accounts/:feed_id       {account_id?, ignored?}  which of ours a feed account is
+DELETE /api/feed                         forget the access URL
+GET    /api/transactions?from&to&account_id&category&uncategorized=1&q&limit
+POST   /api/transactions                 {account_id, document_id?, transactions: [{posted, amount, description, payee?}]}  from a statement; duplicates skipped
+PATCH  /api/transactions/:id             {category?, notes?}  (category null = back to automatic)
+POST   /api/transactions/categorize      {ids, category}
+GET    /api/spending?months=6            by month and category, this month vs usual, top merchants, repeating charges
+GET    /api/rules     | POST {pattern, category} | DELETE /:id
 GET    /api/backups | POST /api/backups
 GET    /api/backlog   | POST {title, details?} | PATCH /:id {title?, details?, status?} | DELETE /:id
 GET    /api/keys      | POST {label} → {key} (shown once) | DELETE /:id
@@ -132,7 +175,9 @@ for Claude Code.
 Tools: `get_overview`, `list_accounts`, `get_account_history`, `get_budget`,
 `get_trends`, `get_recent_changes` to read; `log_balance`, `add_bill`,
 `update_bill`, `report_bill_payment`, `add_income`, `update_income`,
-`add_account`, `set_balance_breakdown` to edit; `list_documents`,
+`add_account`, `set_balance_breakdown` to edit; `get_spending`,
+`list_transactions`, `categorize_transactions`, `list_category_rules`,
+`add_category_rule`, `add_statement_transactions` for spending; `list_documents`,
 `catalog_document`, `mark_document_filed` to file a document the chat was shown
 (upload the original on the Documents page; the chat fills in that entry);
 `list_backlog`, `add_backlog_item` for the backlog. Nothing deletes, stored

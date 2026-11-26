@@ -6,6 +6,7 @@ import { editable, parseMoney } from "../edit";
 import { lineChart } from "../chart";
 import { muted, pageHead, removeBtn, section, splitBar, tile, tiles, type Tone } from "../ui";
 import { icon } from "../icons";
+import { feedCard } from "./feed";
 
 const KIND_LABEL: Record<string, string> = {
   cash: "Cash", investment: "Investments", retirement: "Retirement", insurance: "Insurance cash value", card: "Credit cards", loan: "Loans",
@@ -21,7 +22,7 @@ const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 export const AccountsView = (): View => ({
   async mount(el) {
-    const accounts = await api.accounts();
+    const [accounts, feed] = await Promise.all([api.accounts(), api.feed()]);
     const open = accounts.filter((a) => !isDone(a));
     const kinds = KINDS.filter((k) => accounts.some((a) => a.kind === k));
     el.replaceChildren(
@@ -35,6 +36,7 @@ export const AccountsView = (): View => ({
         });
       })),
       ...kinds.map((k) => group(k, accounts.filter((a) => a.kind === k))),
+      feedCard(feed, accounts),
       logForm(open),
       addAccountForm(),
     );

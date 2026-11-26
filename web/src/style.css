@@ -267,6 +267,8 @@ td .fn-input { width: 100%; max-width: 14em; padding: 5px 8px; }
   .cap-nav-vert { position: fixed; z-index: 30; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px;
     padding: 6px max(6px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--hairline); }
   .cap-nav-vert a { flex-direction: column; justify-content: center; gap: 4px; padding: 7px 0 6px; font-size: 10.5px; font-weight: 600; text-align: center; border-radius: 12px; letter-spacing: -0.01em; overflow: hidden; }
+  .fn-txns :is(th, td):nth-child(3) { display: none; }
+  .cap-nav-vert a[href="#backlog"] { display: none; } /* seven tabs fit; the Backlog is linked from the Log page */
   .cap-nav-vert a span[data-short] { font-size: 0; }
   .cap-nav-vert a span[data-short]::after { content: attr(data-short); font-size: 10.5px; }
   main.cap-main { padding: 18px 16px calc(96px + env(safe-area-inset-bottom)); }
@@ -345,3 +347,13 @@ td .fn-input { width: 100%; max-width: 14em; padding: 5px 8px; }
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
 .fn-phone-only { display: none; }
+
+/* ---- spending + bank feed ---- */
+.fn-card .fn-up { color: var(--yes); }
+.fn-card .fn-down { color: var(--no); }
+.fn-txn-filters { display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 14px; }
+.fn-txn-filters .fn-input { flex: 1 1 200px; width: auto; }
+.fn-desc small { display: block; margin-top: 2px; font-size: 12px; }
+.fn-steps { margin: 4px 0 14px; padding-left: 20px; color: var(--fg-muted); line-height: 1.7; }
+.fn-warn { color: var(--maybe); background: var(--maybe-bg); padding: 9px 12px; border-radius: 10px; margin: 0 0 12px; }
+.fn-more { margin-top: 12px; }

@@ -22,6 +22,21 @@ export type Doc = {
 export type Activity = { id: number; at: string; summary: string };
 export type AccessKey = { id: string; label: string; created_at: string; last_used_at: string | null };
 export type BacklogItem = { id: number; title: string; details: string | null; status: "open" | "done"; source: "dashboard" | "claude"; created_at: string; done_at: string | null };
+export type FeedAccount = { feed_id: string; name: string; org: string | null; account_id: string | null; ignored: number; balance: number | null; balance_date: string | null; error: string | null };
+export type Feed = { connected: boolean; connected_at: string | null; last_sync_at: string | null; last_error: string | null; accounts: FeedAccount[] };
+export type Txn = {
+  id: number; account_id: string; account: string; posted: string; amount: number; description: string; payee: string | null; memo: string | null;
+  mcc: string | null; category: string | null; category_source: string | null; notes: string | null; document_id: number | null; merchant: string;
+};
+export type Spending = {
+  months: string[];
+  by_month: { month: string; total: number; by: Record<string, number> }[];
+  this_month: { category: string; spent: number; typical: number | null }[];
+  top_merchants: { merchant: string; spent: number; count: number; category: string | null }[];
+  repeating: { merchant: string; typical: number; months: number; last: string; category: string | null; in_budget: boolean }[];
+  n: number; uncategorized: number | null; since: string | null; latest: string | null;
+};
+export type Rule = { id: number; pattern: string; category: string };
 export type DebtPoint = { as_of: string; by: Record<string, number>; total: number };
 export type Overview = {
   net_worth: { value: number; as_of: string; change: number | null; prev_as_of: string | null } | null;
@@ -53,6 +68,10 @@ export const api = {
   activity: () => get<{ activity: Activity[] }>("/api/activity").then((d) => d.activity),
   keys: () => get<{ keys: AccessKey[] }>("/api/keys").then((d) => d.keys),
   backlog: () => get<{ backlog: BacklogItem[] }>("/api/backlog").then((d) => d.backlog),
+  feed: () => get<Feed>("/api/feed"),
+  spending: (months = 6) => get<Spending>(`/api/spending?months=${months}`),
+  transactions: (q: Record<string, string> = {}) => get<{ transactions: Txn[]; categories: string[] }>(`/api/transactions?${new URLSearchParams(q)}`),
+  rules: () => get<{ rules: Rule[] }>("/api/rules").then((d) => d.rules),
   backups: () => get<{ backups: { name: string; size: number }[] }>("/api/backups").then((d) => d.backups),
   setBalance: (b: { account_id: string; as_of: string; balance: number; rate?: number | null }) => send("PUT", "/api/balances", b),
   uploadFile: (id: number, file: File) =>

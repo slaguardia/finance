@@ -8,6 +8,7 @@ import { AccountsView, AccountView } from "./views/accounts";
 import { BudgetView } from "./views/budget";
 import { DebtView } from "./views/debt";
 import { DocumentsView } from "./views/documents";
+import { SpendingView } from "./views/spending";
 import { LogView } from "./views/log";
 import { BacklogView } from "./views/backlog";
 import { startLive } from "./live";
@@ -18,6 +19,7 @@ const routes: Record<string, () => View> = {
   "accounts": AccountsView,
   "account/": AccountView,
   "budget": BudgetView,
+  "spending": SpendingView,
   "debt": DebtView,
   "documents": DocumentsView,
   "backlog": BacklogView,
@@ -31,6 +33,7 @@ mountApp(routes, {
     { label: "Overview", href: "#" },
     { label: "Accounts", href: "#accounts" },
     { label: "Budget", href: "#budget" },
+    { label: "Spending", href: "#spending" },
     { label: "Debt", href: "#debt" },
     { label: "Documents", href: "#documents" },
     { label: "Backlog", href: "#backlog" },
@@ -43,7 +46,7 @@ decorateChrome();
 // Icons on the nav pills + the app icon beside the wordmark, and keep "Overview"
 // lit on the home route (the shell doesn't mark the "" route as current).
 function decorateChrome(): void {
-  const icons: Record<string, string> = { "#": "home", "#accounts": "wallet", "#budget": "pie", "#debt": "down", "#documents": "file", "#backlog": "list", "#log": "clock" };
+  const icons: Record<string, string> = { "#": "home", "#accounts": "wallet", "#budget": "pie", "#spending": "receipt", "#debt": "down", "#documents": "file", "#backlog": "list", "#log": "clock" };
   for (const a of Array.from(document.querySelectorAll<HTMLAnchorElement>(".cap-nav a"))) {
     // The label goes in a span so the phone tab bar can swap in a shorter word where it has one.
     const label = document.createElement("span");

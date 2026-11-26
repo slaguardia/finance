@@ -7,12 +7,14 @@ import fs from "node:fs";
 import path from "node:path";
 import express, { NextFunction, Request, Response } from "express";
 import { db, filesDir, logActivity } from "./store";
-import { accountsWithLatest, debtSeries, missingInfo, netWorthSeries, overview, monthlyOf } from "./calc";
+import { accountsWithLatest, debtSeries, merchantOf, missingInfo, netWorthSeries, overview, monthlyOf, spending } from "./calc";
 import { listBackups, runBackup } from "./backup";
 import { zip } from "./zip";
 import { handleMcp } from "./mcp";
 import { createKey, listKeys, revokeKey } from "./keys";
 import { addBacklog, listBacklog, removeBacklog, updateBacklog } from "./backlog";
+import { connect, disconnect, feedStatus, feedSummary, FeedError, scheduleFeedSync, sync } from "./feed";
+import { addTransactions, categorize, CATEGORIES } from "./transactions";
 
 const usd = (n: number | null | undefined) =>
   n == null ? "—" : n.toLocaleString("en-US", { style: "currency", currency: "USD" });
@@ -62,7 +64,7 @@ function upsertBalance(b: any): void {
   db().prepare(
     `INSERT INTO balances (account_id, as_of, balance, rate, document_id) VALUES (@account_id, @as_of, @balance, @rate, @document_id)
      ON CONFLICT (account_id, as_of) DO UPDATE SET balance=excluded.balance, rate=COALESCE(excluded.rate, balances.rate),
-       document_id=COALESCE(excluded.document_id, balances.document_id)`
+       document_id=COALESCE(excluded.document_id, balances.document_id), source=NULL`
   ).run({ account_id: need(b.account_id, "account_id"), as_of: need(b.as_of, "as_of"), balance: need(b.balance, "balance"), rate: b.rate ?? null, document_id: b.document_id ?? null });
 }
 
@@ -361,6 +363,105 @@ export function createApp() {
     res.json({ ok: true });
   }));
 
+  // --- the bank feed (SimpleFIN); the access URL never leaves feed.ts ---
+  const feed = <T>(p: Promise<T>) => p.catch((e) => { throw e instanceof FeedError ? new Bad(e.message) : e; });
+  app.get("/api/feed", (_req, res) => res.json(feedStatus()));
+  app.post("/api/feed/connect", wrap(async (req, res) => {
+    const r = await feed(connect(String(need(req.body.token, "token"))));
+    changed(`Connected the bank feed. ${feedSummary(r)}`);
+    res.json({ ...r, ...feedStatus() });
+  }));
+  app.post("/api/feed/sync", wrap(async (_req, res) => {
+    const r = await feed(sync());
+    changed(feedSummary(r));
+    res.json(r);
+  }));
+  app.patch("/api/feed/accounts/:feed_id", wrap((req, res) => {
+    const f = db().prepare("SELECT name FROM feed_accounts WHERE feed_id=?").get(req.params.feed_id) as { name: string } | undefined;
+    if (!f) throw new Bad("feed account not found");
+    const fields = pick(req.body, ["account_id", "ignored"]);
+    if ("ignored" in fields) fields.ignored = fields.ignored ? 1 : 0;
+    if (fields.account_id) fields.ignored = 0;
+    update("feed_accounts", "feed_id", req.params.feed_id, fields);
+    const to = fields.account_id ? (db().prepare("SELECT name FROM accounts WHERE id=?").get(fields.account_id) as any)?.name : null;
+    changed(fields.ignored ? `Bank feed: not tracking ${f.name}` : to ? `Bank feed: ${f.name} → ${to}` : `Bank feed: unmatched ${f.name}`);
+    res.json({ ok: true });
+  }));
+  app.delete("/api/feed", wrap((_req, res) => {
+    if (!disconnect()) throw new Bad("the bank feed isn't connected");
+    changed("Disconnected the bank feed");
+    res.json({ ok: true });
+  }));
+
+  // --- transactions, categories and spending ---
+  app.get("/api/transactions", wrap((req, res) => {
+    const q = req.query as Record<string, string | undefined>;
+    const where: string[] = [], args: unknown[] = [];
+    if (q.from) { where.push("t.posted >= ?"); args.push(q.from); }
+    if (q.to) { where.push("t.posted <= ?"); args.push(q.to); }
+    if (q.account_id) { where.push("t.account_id = ?"); args.push(q.account_id); }
+    if (q.category) { where.push("t.category = ?"); args.push(q.category); }
+    if (q.uncategorized === "1") where.push("t.category IS NULL");
+    if (q.q) { where.push("(t.description LIKE ? OR t.payee LIKE ? OR t.memo LIKE ?)"); args.push(...Array(3).fill(`%${q.q}%`)); }
+    const limit = Math.min(Number(q.limit) || 200, 1000);
+    const rows = db().prepare(`SELECT t.id, t.account_id, a.name AS account, t.posted, t.amount, t.description, t.payee, t.memo, t.mcc,
+        t.category, t.category_source, t.notes, t.document_id
+      FROM transactions t JOIN accounts a ON a.id=t.account_id ${where.length ? "WHERE " + where.join(" AND ") : ""}
+      ORDER BY t.posted DESC, t.id DESC LIMIT ?`).all(...args, limit) as any[];
+    res.json({ transactions: rows.map((t) => ({ ...t, merchant: merchantOf(t) })), categories: CATEGORIES });
+  }));
+  // Transactions read off a statement (a card the feed can't reach): [{posted, amount, description, payee?}], money out negative.
+  app.post("/api/transactions", wrap((req, res) => {
+    const account_id = String(need(req.body.account_id, "account_id"));
+    const rows = need(req.body.transactions, "transactions") as any[];
+    const added = addTransactions(rows.map((t) => ({
+      account_id, posted: String(need(t.posted, "posted")), amount: Number(need(t.amount, "amount")), description: String(need(t.description, "description")),
+      payee: t.payee ?? null, document_id: req.body.document_id ?? null,
+    })));
+    changed(`Added ${added.length} transaction${added.length === 1 ? "" : "s"} to ${account_id}${rows.length > added.length ? ` (${rows.length - added.length} already there)` : ""}`);
+    res.status(201).json({ added: added.length, skipped: rows.length - added.length });
+  }));
+  const setCategory = (ids: number[], category: unknown) => {
+    const c = category === null || category === "" ? null : String(category).trim().slice(0, 40);
+    const r = db().prepare(`UPDATE transactions SET category=?, category_source=? WHERE id IN (${ids.map(() => "?").join(", ")})`).run(c, c ? "manual" : null, ...ids);
+    if (!c) categorize(); // back to automatic
+    return r.changes;
+  };
+  app.patch("/api/transactions/:id", wrap((req, res) => {
+    const t = db().prepare("SELECT description FROM transactions WHERE id=?").get(req.params.id) as any;
+    if (!t) throw new Bad("transaction not found");
+    if ("category" in req.body) setCategory([Number(req.params.id)], req.body.category);
+    if ("notes" in req.body) db().prepare("UPDATE transactions SET notes=? WHERE id=?").run(req.body.notes || null, req.params.id);
+    changed(`Transaction ${t.description}: ${describe(pick(req.body, ["category", "notes"]))}`);
+    res.json({ ok: true });
+  }));
+  app.post("/api/transactions/categorize", wrap((req, res) => {
+    const ids = (need(req.body.ids, "ids") as unknown[]).map(Number).filter(Number.isInteger);
+    if (!ids.length) throw new Bad("ids must list transaction ids");
+    const n = setCategory(ids, need(req.body.category, "category"));
+    changed(`Sorted ${n} transaction${n === 1 ? "" : "s"} as ${req.body.category}`);
+    res.json({ ok: true, updated: n });
+  }));
+  app.get("/api/spending", (req, res) => res.json(spending(Math.min(Math.max(Number(req.query.months) || 6, 2), 24))));
+  app.get("/api/rules", (_req, res) => res.json({ rules: db().prepare("SELECT * FROM category_rules ORDER BY category, pattern").all() }));
+  app.post("/api/rules", wrap((req, res) => {
+    const pattern = String(need(req.body.pattern, "pattern")).trim(), category = String(need(req.body.category, "category")).trim().slice(0, 40);
+    if (pattern.length < 3) throw new Bad("pattern must be at least 3 characters");
+    db().prepare("INSERT INTO category_rules (pattern, category) VALUES (?, ?) ON CONFLICT (pattern) DO UPDATE SET category=excluded.category").run(pattern, category);
+    categorize();
+    const n = (db().prepare("SELECT COUNT(*) AS n FROM transactions WHERE category=? AND category_source='rule'").get(category) as any).n;
+    changed(`Rule: "${pattern}" → ${category}`);
+    res.status(201).json({ ok: true, matching: n });
+  }));
+  app.delete("/api/rules/:id", wrap((req, res) => {
+    const r = db().prepare("SELECT * FROM category_rules WHERE id=?").get(req.params.id) as any;
+    if (!r) throw new Bad("rule not found");
+    db().prepare("DELETE FROM category_rules WHERE id=?").run(r.id);
+    categorize();
+    changed(`Removed rule "${r.pattern}" → ${r.category}`);
+    res.json({ ok: true });
+  }));
+
   // --- bulk import (the one-time sheet migration, or any later batch) ---
   app.post("/api/import", wrap((req, res) => {
     const b = req.body || {};
@@ -399,6 +500,7 @@ export function createApp() {
     else res.status(503).send("PWA not built — run `npm --prefix web run build`.");
   });
 
+  scheduleFeedSync(changed);
   return app;
 }
 

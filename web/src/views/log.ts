@@ -13,7 +13,8 @@ export const LogView = (): View => ({
       onClick: () => send("POST", "/api/backups").then(() => location.reload()).catch((e) => alert(e.message)),
     });
     el.replaceChildren(
-      pageHead("Log", "Every change, newest first, the nightly database backups, and who else can reach your numbers."),
+      pageHead("Log", h("span", {}, "Every change, newest first, the nightly database backups, and who else can reach your numbers. Ideas for the app live on the ",
+        h("a", { href: "#backlog" }, "Backlog"), ".")),
       claudeAccess(keys),
       section("Backups", h("p", { class: "fn-muted" }, "A snapshot of the database runs every night; stored documents are mirrored alongside it. The last 30 are kept."),
         backups.length
@@ -46,7 +47,7 @@ function claudeAccess(keys: AccessKey[]): HTMLElement {
   list.append(keyTable(keys, list));
   return section(h("span", {}, icon("key", 16), " Claude access"),
     h("p", { class: "fn-muted fn-note" },
-      "A key lets a Claude chat read your balances, debts, bills, income and history, make small edits (log a balance, update a bill or income, report a payment, file a document) and add to the backlog. " +
+      "A key lets a Claude chat read your balances, debts, bills, income, transactions and history, make small edits (log a balance, update a bill or income, report a payment, file a document, sort transactions) and add to the backlog. " +
       "It can't delete anything or open your stored files. Its edits show up below, marked “via Claude”. Revoke a key and it stops working on Claude's next request."),
     list, reveal, h("div", {}, create));
 }
