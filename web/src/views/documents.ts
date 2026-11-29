@@ -72,7 +72,7 @@ function statementGrid(docs: Doc[], accounts: Account[]): HTMLElement {
     const here = ds.filter((d) => monthOf(d) === m);
     return h("td", {}, ...(here.length ? here.map((d) => withTip(d.file_name
       ? h("a", { class: "fn-stmt", href: `/api/documents/${d.id}/file`, target: "_blank", rel: "noopener", "aria-label": label(d) }, icon("file", 15))
-      : h("span", { class: "fn-stmt fn-stmt-nofile", tabindex: "0", "aria-label": label(d) }, icon("file", 15)),
+      : h("span", { class: "fn-stmt fn-stmt-nofile", tabindex: "0", "aria-label": `${label(d)} (no file stored)` }, icon("file", 15)),
       (touch) => stmtTip(d, byId, touch)))
       : [withTip(h("span", { class: "fn-stmt-none" }, "·"), () => [h("strong", {}, `Nothing for ${month(m)}`), h("div", { class: "fn-tip-sub" }, row)])]));
   });
@@ -93,7 +93,7 @@ function statementGrid(docs: Doc[], accounts: Account[]): HTMLElement {
     ...cells("Statements that don't match an account above", other)));
 
   return section("Statements by month",
-    h("p", { class: "fn-muted fn-note" }, "Each icon is a statement on file. Hover or tap one for what it is and what it updated; click to open it. A dot means nothing on file for that month."),
+    h("p", { class: "fn-muted fn-note" }, "Each icon is a statement on file. Hover or tap one for what it is and what it updated; click to open it. A dashed one is a catalog entry with no file stored, and a dot means nothing on file for that month."),
     scrolledToEnd(h("div", { class: "fn-scroll" }, h("table", { class: "fn-sgrid" }, h("thead", {}, head), h("tbody", {}, ...body)))),
     exportForm(docs));
 }

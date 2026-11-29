@@ -1,5 +1,5 @@
 // Click-to-edit values. A value renders as text; clicking swaps in an input.
-// Enter or blur saves, Esc cancels. The server's change event then refreshes the view.
+// Enter, Space or a click opens it; Enter or blur saves, Esc cancels. The server's change event then refreshes the view.
 import { h } from "./fmt";
 
 export type EditOpts = {
@@ -16,7 +16,8 @@ export type EditOpts = {
 };
 
 export function editable(o: EditOpts): HTMLElement {
-  const span = h("span", { class: `fn-edit${o.missing ? " fn-missing" : ""}${o.empty ? " fn-edit-empty" : ""}`, tabindex: "0", title: "Click to edit" }, o.display);
+  const span = h("span", { class: `fn-edit${o.missing ? " fn-missing" : ""}${o.empty ? " fn-edit-empty" : ""}`, tabindex: "0", role: "button", title: "Click to edit" }, o.display);
+  span.setAttribute("aria-label", `${o.display === "—" ? "Empty" : o.display}, edit`);
   const open = () => {
     let input: HTMLInputElement | HTMLSelectElement;
     if (o.type === "select") {
@@ -63,7 +64,7 @@ export function editable(o: EditOpts): HTMLElement {
     if (input instanceof HTMLInputElement) input.select();
   };
   span.addEventListener("click", open);
-  span.addEventListener("keydown", (e) => { if (e.key === "Enter") open(); });
+  span.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
   return span;
 }
 

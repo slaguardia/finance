@@ -19,7 +19,7 @@ export const LogView = (): View => ({
       section("Backups", h("p", { class: "fn-muted" }, "A snapshot of the database runs every night; stored documents are mirrored alongside it. The last 30 are kept."),
         backups.length
           ? table({ columns: ["Snapshot", "Size"], rows: backups.map((b) => [b.name, `${(b.size / 1024).toFixed(0)} KB`]) })
-          : h("p", { class: "fn-muted" }, "No backups yet."),
+          : h("p", { class: "fn-muted" }, "No backups yet. The first one runs tonight, or back up now."),
         now),
       section("Changes", table({
         columns: ["When (UTC)", "What"],

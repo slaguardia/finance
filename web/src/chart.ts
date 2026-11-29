@@ -121,7 +121,7 @@ function drawLine(points: LinePoint[], height: number, opts: { color?: string; l
   svg.append(defs);
   const pts = points.map((p) => `${x(p.t)},${y(p.value)}`);
   const floor = y(0);
-  svg.append(el("path", { d: `M${x(t0)},${floor} L${pts.join(" L")} L${x(t1)},${floor} Z`, fill: `url(#${id})`, stroke: "none" }));
+  svg.append(el("path", { d: `M${x(t0)},${floor} L${pts.join(" L")} L${x(t1)},${floor} Z`, fill: `url(#${id})`, stroke: "none", class: "fn-area" }));
   svg.append(el("polyline", { points: pts.join(" "), class: "fn-line", pathLength: 1, stroke: color }));
   // Points sit by date, so labels are thinned by distance: the newest always shows, and drops the one before it if too close.
   let lastLabel: { x: number; t: SVGTextElement } | null = null;

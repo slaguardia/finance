@@ -1,4 +1,5 @@
 import type { View } from "@brainbot/web-toolkit/shell";
+import { withSectionMap } from "@brainbot/web-toolkit/soft";
 import { button, table } from "@brainbot/web-toolkit/components";
 import { api, send, type Feed, type Spending, type Txn } from "../api";
 import { day, h, month, shortMonth, signed, usd0, usd2 } from "../fmt";
@@ -29,12 +30,14 @@ export const SpendingView = (): View => ({
         tile({ label: "Bank feed", value: feed.connected ? (feed.last_error ? "Needs you" : "On") : "Off", icon: "bolt", tone: !feed.connected || feed.last_error ? "maybe" : "yes",
           sub: feed.connected ? (feed.last_error ?? `Synced ${day(feed.last_sync_at)}`) : "Connect it on the Accounts page" }),
       ),
-      thisMonth(sp),
-      byMonth(sp),
-      repeating(sp),
-      topMerchants(sp),
-      transactions(categories),
-      rulesCard(rules, categories),
+      ...withSectionMap([
+        thisMonth(sp),
+        byMonth(sp),
+        repeating(sp),
+        topMerchants(sp),
+        transactions(categories),
+        rulesCard(rules, categories),
+      ], "Spending sections"),
     );
   },
 });
@@ -91,10 +94,10 @@ function repeating(sp: Spending): HTMLElement {
 }
 
 function topMerchants(sp: Spending): HTMLElement {
-  return section("Top merchants, last 90 days", table({
+  return section("Top merchants, last 90 days", sp.top_merchants.length ? table({
     columns: ["Merchant", "Category", "Times", "Spent"],
     rows: sp.top_merchants.map((m) => [m.merchant, m.category ?? muted("Uncategorized"), String(m.count), usd0(m.spent)]),
-  }));
+  }) : muted("No spending in the last 90 days. The bank feed fills this in as transactions arrive."));
 }
 
 /** A searchable list; filters refetch just this card. */
@@ -134,7 +137,7 @@ function txnRow(t: Txn, categories: string[]): (string | Node)[] {
     t.account,
     editable({ value: t.category ?? "", display: t.category ?? "Uncategorized", type: "select", options, missing: !t.category,
       save: (v) => send("PATCH", `/api/transactions/${t.id}`, { category: v || null }) }),
-    h("span", { class: t.amount > 0 ? "fn-up" : "" }, usd2(t.amount)),
+    t.amount > 0 ? h("span", { class: "fn-up" }, `+${usd2(t.amount)}`) : usd2(t.amount),
   ];
 }
 

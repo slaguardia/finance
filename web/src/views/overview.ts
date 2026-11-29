@@ -65,7 +65,7 @@ export const OverviewView = (): View => ({
           h("a", { class: "fn-more", href: "#debt" }, "See every loan →")),
       ),
       section("Credit card balances",
-        cardGroups.groups.length ? stackedBars(cardGroups.groups, cardGroups.keys, { height: 240, lowerIsBetter: true, compare: false }) : muted("No card balances yet."),
+        cardGroups.groups.length ? stackedBars(cardGroups.groups, cardGroups.keys, { height: 240, lowerIsBetter: true, compare: false }) : muted("No card balances yet. They come in with the bank feed or a card statement."),
         legend(cardGroups.keys)),
       grid3(
         section(h("span", {}, icon("calendar", 16), " Coming up"), list(o.due_soon.map((d) =>
