@@ -1,9 +1,8 @@
 import type { View } from "@brainbot/web-toolkit/shell";
-import { withSectionMap } from "@brainbot/web-toolkit/soft";
+import { withSectionMap, editable } from "@brainbot/web-toolkit/soft";
 import { button, table } from "@brainbot/web-toolkit/components";
 import { api, send, type Feed, type Spending, type Txn } from "../api";
 import { day, h, month, shortMonth, signed, usd0, usd2 } from "../fmt";
-import { editable } from "../edit";
 import { legend, stackedBars } from "../chart";
 import { muted, pageHead, removeBtn, section, tile, tiles } from "../ui";
 

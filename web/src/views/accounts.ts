@@ -1,9 +1,8 @@
 import type { View } from "@brainbot/web-toolkit/shell";
-import { withSectionMap } from "@brainbot/web-toolkit/soft";
+import { withSectionMap, editable } from "@brainbot/web-toolkit/soft";
 import { button, table } from "@brainbot/web-toolkit/components";
 import { api, send, type Account, type Breakdown } from "../api";
-import { day, h, month, rate, shortMonth, todayIso, usd0, usd2 } from "../fmt";
-import { editable, parseMoney } from "../edit";
+import { day, h, month, rate, shortMonth, todayIso, usd0, usd2, parseMoney } from "../fmt";
 import { lineChart } from "../chart";
 import { muted, pageHead, removeBtn, section, splitBar, tile, tiles, type Tone } from "../ui";
 import { icon } from "../icons";
@@ -68,7 +67,7 @@ function row(a: Account): HTMLElement {
       h("a", { href: `#account/${encodeURIComponent(a.id)}` }, a.name),
       h("small", {}, meta, a.overdue ? h("span", { class: "fn-pill fn-pill-maybe fn-pill-sm" }, "Needs update") : null)),
     h("div", { class: "fn-acct-bal fn-num" }, a.as_of ? editable({
-      value: a.balance, display: usd2(a.balance), type: "money",
+      value: a.balance, display: usd2(a.balance), type: "number",
       save: (v) => api.setBalance({ account_id: a.id, as_of: a.as_of!, balance: parseMoney(v) ?? 0 }),
     }) : muted("—")));
 }
@@ -152,7 +151,7 @@ export const AccountView = (): View => ({
         columns: ["As of", "Balance", "Rate", "Note", "From document", ""],
         rows: balances.map((b) => [
           h("span", { class: "fn-nowrap" }, day(b.as_of)),
-          editable({ value: b.balance, display: usd2(b.balance), type: "money",
+          editable({ value: b.balance, display: usd2(b.balance), type: "number",
             save: (v) => api.setBalance({ account_id: a.id, as_of: b.as_of, balance: parseMoney(v) ?? 0 }) }),
           editable({ value: b.rate, display: rate(b.rate), type: "number",
             save: (v) => api.setBalance({ account_id: a.id, as_of: b.as_of, balance: b.balance, rate: parseMoney(v) }) }),

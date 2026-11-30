@@ -1,8 +1,8 @@
 import type { View } from "@brainbot/web-toolkit/shell";
 import { button, table } from "@brainbot/web-toolkit/components";
 import { api, send, type Doc, type Recurring } from "../api";
-import { h, lastMonths, month, monthName, ordinal, pct, shortMonth, usd0, usd2 } from "../fmt";
-import { editable, parseMoney } from "../edit";
+import { h, lastMonths, month, monthName, ordinal, pct, shortMonth, usd0, usd2, parseMoney } from "../fmt";
+import { editable } from "@brainbot/web-toolkit/soft";
 import { pageHead, removeBtn, scrolledToEnd, section, splitBar, tile, tiles, withTip } from "../ui";
 import { icon } from "../icons";
 
@@ -42,7 +42,7 @@ export const BudgetView = (): View => ({
         columns: ["Source", "Amount", "", "Per month", ""],
         rows: income.map((i) => [
           editable({ value: i.label, display: i.label, save: (v) => send("PATCH", `/api/income/${i.id}`, { label: v }) }),
-          editable({ value: i.amount, display: usd2(i.amount), type: "money", save: (v) => send("PATCH", `/api/income/${i.id}`, { amount: parseMoney(v) }) }),
+          editable({ value: i.amount, display: usd2(i.amount), type: "number", save: (v) => send("PATCH", `/api/income/${i.id}`, { amount: parseMoney(v) }) }),
           editable({ value: i.per, display: PER.find((p) => p.value === i.per)!.label, type: "select", options: PER,
             save: (v) => send("PATCH", `/api/income/${i.id}`, { per: v }) }),
           usd2(i.per === "week" ? (i.amount * 52) / 12 : i.per === "year" ? i.amount / 12 : i.amount),
@@ -198,7 +198,7 @@ function recurringTable(rows: Recurring[]): HTMLElement {
             placeholder: r.frequency === "monthly" ? "day, e.g. 9" : "a month it's due, e.g. Mar 14",
             save: (v) => patch(r, parseDue(v)),
           }),
-      editable({ value: r.amount, display: r.amount == null ? "Add amount" : usd2(r.amount), type: "money", missing: r.amount == null && !!r.active,
+      editable({ value: r.amount, display: r.amount == null ? "Add amount" : usd2(r.amount), type: "number", missing: r.amount == null && !!r.active,
         save: (v) => patch(r, { amount: parseMoney(v) }) }),
       h("b", { class: "fn-num" }, usd2(r.monthly)),
       tag(editable({ value: r.category ?? "", display: r.category ? catLabel(r.category) : "Set", type: "select", options: catOptions,

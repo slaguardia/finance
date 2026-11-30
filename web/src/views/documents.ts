@@ -1,8 +1,8 @@
 import type { View } from "@brainbot/web-toolkit/shell";
 import { button, table } from "@brainbot/web-toolkit/components";
 import { api, send, type Account, type Doc } from "../api";
-import { day, h, lastMonths, month, rate, shortMonth, todayIso, usd2 } from "../fmt";
-import { editable, parseMoney } from "../edit";
+import { day, h, lastMonths, month, rate, shortMonth, todayIso, usd2, parseMoney } from "../fmt";
+import { editable } from "@brainbot/web-toolkit/soft";
 import { pageHead, removeBtn, scrolledToEnd, section, withTip } from "../ui";
 import { icon } from "../icons";
 import { isDone, KIND_ICON, KIND_TONE } from "./accounts";
@@ -22,7 +22,7 @@ export const DocumentsView = (): View => ({
           editable({ value: d.type ?? "", display: d.type || "—", save: (v) => patch(d, { type: v }) }),
           editable({ value: d.issuer ?? "", display: d.issuer || "—", save: (v) => patch(d, { issuer: v }) }),
           h("span", { class: "fn-desc" }, link(d)),
-          editable({ value: d.amount, display: d.amount == null ? "—" : usd2(d.amount), type: "money", save: (v) => patch(d, { amount: parseMoney(v) }) }),
+          editable({ value: d.amount, display: d.amount == null ? "—" : usd2(d.amount), type: "number", save: (v) => patch(d, { amount: parseMoney(v) }) }),
           d.applied_to ? clamp(d.applied_to) : h("span", { class: "fn-pill fn-pill-maybe fn-pill-sm" }, "Not filed yet"),
           clamp(editable({ value: d.notes ?? "", display: d.notes || "—", save: (v) => patch(d, { notes: v }) }), d.notes ?? ""),
           removeBtn(`document #${d.id} from the catalog`, () => send("DELETE", `/api/documents/${d.id}`)),

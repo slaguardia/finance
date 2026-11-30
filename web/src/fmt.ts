@@ -44,3 +44,11 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   for (const k of kids) if (k !== null && k !== undefined && k !== false) el.append(k);
   return el;
 }
+
+/** "$1,234.50" / "1234.5" → 1234.5; "" → null. Throws on junk. */
+export function parseMoney(v: string): number | null {
+  if (!v) return null;
+  const n = Number(v.replace(/[$,\s]/g, ""));
+  if (Number.isNaN(n)) throw new Error(`"${v}" isn't a number`);
+  return n;
+}
