@@ -1,9 +1,9 @@
 import type { View } from "@brainbot/web-toolkit/shell";
+import { pageHead, removeBtn, section } from "@brainbot/web-toolkit/soft";
 import { button } from "@brainbot/web-toolkit/components";
 import { api, send, type BacklogItem } from "../api";
 import { day, h } from "../fmt";
 import { icon } from "../icons";
-import { pageHead, removeBtn, section } from "../ui";
 
 /** Ideas for making the dashboard better, from this page or from a Claude chat through the connector. */
 export const BacklogView = (): View => ({

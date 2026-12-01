@@ -1,9 +1,9 @@
 import type { View } from "@brainbot/web-toolkit/shell";
+import { icon } from "../icons";
+import { legend, stackedBars, pageHead, progress, section, tile, tiles, dollars } from "@brainbot/web-toolkit/soft";
 import { badge, table } from "@brainbot/web-toolkit/components";
 import { api } from "../api";
 import { day, h, rate, shortMonth, signed, usd0, usd2 } from "../fmt";
-import { legend, stackedBars } from "../chart";
-import { pageHead, progress, section, tile, tiles } from "../ui";
 
 export const DebtView = (): View => ({
   async mount(el) {
@@ -17,12 +17,12 @@ export const DebtView = (): View => ({
     el.replaceChildren(
       pageHead("Debt", "Each loan's history is on its account page: click its name to correct a balance or rate."),
       tiles(
-        tile({ label: "Debt left", value: usd0(last?.total), icon: "down", tone: "no", sub: last ? `as of ${day(last.as_of)}` : undefined }),
+        tile({ label: "Debt left", value: usd0(last?.total), icon: icon("down"), tone: "no", sub: last ? `as of ${day(last.as_of)}` : undefined }),
         tile({ label: "Paid down so far", value: last ? usd0(keys.reduce((s, k) => s + (ds.find((p) => k in p.by)!.by[k] - (last.by[k] ?? 0)), 0)) : "—",
-          icon: "check", tone: "yes", sub: first ? `since each lender's first statement` : undefined, trend: "up" }),
-        tile({ label: "Interest a month", value: usd2(monthly), icon: "clock", tone: "maybe", sub: "balance × rate ÷ 12" }),
+          icon: icon("check"), tone: "yes", sub: first ? `since each lender's first statement` : undefined, trend: "up" }),
+        tile({ label: "Interest a month", value: usd2(monthly), icon: icon("clock"), tone: "maybe", sub: "balance × rate ÷ 12" }),
       ),
-      section("Debt by lender", stackedBars(ds.map((p) => ({ label: shortMonth(p.as_of), title: day(p.as_of), parts: p.by })), keys, { height: 260, lowerIsBetter: true }), legend(keys)),
+      section("Debt by lender", stackedBars(ds.map((p) => ({ label: shortMonth(p.as_of), title: day(p.as_of), parts: p.by })), keys, { format: dollars, height: 260, lowerIsBetter: true }), legend(keys)),
       section("Paid down by lender", ...keys.map((k) => {
         const start = ds.find((p) => k in p.by)!.by[k], now = last.by[k] ?? 0, prev = ds.length > 1 ? ds[ds.length - 2].by[k] : undefined;
         const moved = prev != null && Math.round(now - prev) ? ` · ${signed(now - prev)} since the last statement` : "";

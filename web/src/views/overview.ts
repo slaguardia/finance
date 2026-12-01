@@ -1,9 +1,8 @@
 import type { View } from "@brainbot/web-toolkit/shell";
+import { legend, lineChart, stackedBars, type StackGroup, grid2, grid3, list, muted, progress, section, splitBar, tile, tiles, dollars } from "@brainbot/web-toolkit/soft";
 import { api } from "../api";
 import { day, h, month, pct, shortMonth, signed, usd0, usd2 } from "../fmt";
-import { legend, lineChart, stackedBars, type StackGroup } from "../chart";
 import { icon } from "../icons";
-import { grid2, grid3, list, muted, progress, section, splitBar, tile, tiles } from "../ui";
 
 const greeting = () => {
   const hr = new Date().getHours();
@@ -36,13 +35,13 @@ export const OverviewView = (): View => ({
         h("div", {}, h("p", { class: "fn-date" }, today()), h("h1", {}, `${greeting()} 👋`), h("p", { class: "fn-lede" }, takeaway)),
         o.gaps.length ? jump(h("button", { class: "fn-pill fn-pill-maybe" }, icon("bell", 15), `${o.gaps.length} to update`)) : h("span", { class: "fn-pill fn-pill-yes" }, icon("check", 15), "All up to date")),
       tiles(
-        tile({ label: "Net worth", value: nw ? usd0(nw.value) : "—", icon: "coins", tone: "accent",
+        tile({ label: "Net worth", value: nw ? usd0(nw.value) : "—", icon: icon("coins"), tone: "accent",
           sub: nw ? (nw.change != null ? `${signed(nw.change)} since ${month(nw.prev_as_of!)}` : `as of ${day(nw.as_of)}`) : undefined,
           trend: nw?.change != null ? (nw.change >= 0 ? "up" : "down") : undefined }),
-        tile({ label: "Debt left", value: debt ? usd0(debt.value) : "—", icon: "down", tone: "no",
+        tile({ label: "Debt left", value: debt ? usd0(debt.value) : "—", icon: icon("down"), tone: "no",
           sub: debt ? (lenderMoves.map(([k, d, existed]) => (existed ? `${k} ${signed(d)}` : `${k} added`)).join(" · ") || `as of ${day(debt.as_of)}`) : undefined }),
-        tile({ label: "Take-home a month", value: usd0(b.take_home), icon: "wallet", tone: "link", sub: h("a", { href: "#budget" }, "Edit income") }),
-        tile({ label: "Left after bills", value: usd0(b.left_over), icon: "piggy", tone: "yes", sub: "every month", trend: b.left_over >= 0 ? "up" : "down" }),
+        tile({ label: "Take-home a month", value: usd0(b.take_home), icon: icon("wallet"), tone: "link", sub: h("a", { href: "#budget" }, "Edit income") }),
+        tile({ label: "Left after bills", value: usd0(b.left_over), icon: icon("piggy"), tone: "yes", sub: "every month", trend: b.left_over >= 0 ? "up" : "down" }),
       ),
       section("Where your take-home goes",
         splitBar([
@@ -55,7 +54,7 @@ export const OverviewView = (): View => ({
             ? lineChart(o.net_worth_series.map((p) => ({
                 label: shortMonth(p.as_of), title: month(p.as_of), value: p.value, t: Date.parse(p.as_of),
                 notes: p.missing.length ? [`Not counted (no fresh balance): ${p.missing.map((id) => nameOf.get(id) ?? id).join(", ")}`] : [],
-              })))
+              })), { format: dollars })
             : muted("Needs a balance for every asset account on the same date.")),
         section("Paying down debt",
           ...lenders.map((k) => {
@@ -65,7 +64,7 @@ export const OverviewView = (): View => ({
           h("a", { class: "fn-more", href: "#debt" }, "See every loan →")),
       ),
       section("Credit card balances",
-        cardGroups.groups.length ? stackedBars(cardGroups.groups, cardGroups.keys, { height: 240, lowerIsBetter: true, compare: false }) : muted("No card balances yet. They come in with the bank feed or a card statement."),
+        cardGroups.groups.length ? stackedBars(cardGroups.groups, cardGroups.keys, { format: dollars, height: 240, lowerIsBetter: true, compare: false }) : muted("No card balances yet. They come in with the bank feed or a card statement."),
         legend(cardGroups.keys)),
       grid3(
         section(h("span", {}, icon("calendar", 16), " Coming up"), list(o.due_soon.map((d) =>

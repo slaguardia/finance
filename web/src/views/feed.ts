@@ -1,10 +1,10 @@
 // The bank feed card on the Accounts page: connect SimpleFIN with a setup token,
 // match each feed account to one of ours, sync now, disconnect.
 import { button, table } from "@brainbot/web-toolkit/components";
+import { muted, section } from "@brainbot/web-toolkit/soft";
 import { send, type Account, type Feed } from "../api";
 import { day, h, usd2 } from "../fmt";
 import { icon } from "../icons";
-import { muted, section } from "../ui";
 
 const BRIDGE = "https://beta-bridge.simplefin.org/";
 

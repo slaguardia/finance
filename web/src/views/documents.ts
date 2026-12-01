@@ -2,8 +2,7 @@ import type { View } from "@brainbot/web-toolkit/shell";
 import { button, table } from "@brainbot/web-toolkit/components";
 import { api, send, type Account, type Doc } from "../api";
 import { day, h, lastMonths, month, rate, shortMonth, todayIso, usd2, parseMoney } from "../fmt";
-import { editable } from "@brainbot/web-toolkit/soft";
-import { pageHead, removeBtn, scrolledToEnd, section, withTip } from "../ui";
+import { editable, pageHead, removeBtn, scrolledToEnd, section, withTip } from "@brainbot/web-toolkit/soft";
 import { icon } from "../icons";
 import { isDone, KIND_ICON, KIND_TONE } from "./accounts";
 

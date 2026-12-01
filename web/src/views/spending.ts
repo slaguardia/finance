@@ -1,10 +1,9 @@
 import type { View } from "@brainbot/web-toolkit/shell";
-import { withSectionMap, editable } from "@brainbot/web-toolkit/soft";
+import { icon } from "../icons";
+import { withSectionMap, editable, legend, stackedBars, muted, pageHead, removeBtn, section, tile, tiles, dollars } from "@brainbot/web-toolkit/soft";
 import { button, table } from "@brainbot/web-toolkit/components";
 import { api, send, type Feed, type Spending, type Txn } from "../api";
 import { day, h, month, shortMonth, signed, usd0, usd2 } from "../fmt";
-import { legend, stackedBars } from "../chart";
-import { muted, pageHead, removeBtn, section, tile, tiles } from "../ui";
 
 /** Charts show the biggest categories; the rest fold into "Everything else". */
 const TOP = 6;
@@ -22,11 +21,11 @@ export const SpendingView = (): View => ({
     el.replaceChildren(
       pageHead("Spending", "Everything that left your cash and card accounts, less refunds. Card payments and transfers between your own accounts don't count, and neither does income."),
       tiles(
-        tile({ label: `Spent in ${month(now.month)}`, value: usd0(now.total), icon: "receipt", tone: "accent",
+        tile({ label: `Spent in ${month(now.month)}`, value: usd0(now.total), icon: icon("receipt"), tone: "accent",
           sub: typical == null ? "so far" : `so far · usually ${usd0(typical)} a month` }),
-        tile({ label: "Uncategorized", value: String(sp.uncategorized ?? 0), icon: "list", tone: sp.uncategorized ? "maybe" : "yes",
+        tile({ label: "Uncategorized", value: String(sp.uncategorized ?? 0), icon: icon("list"), tone: sp.uncategorized ? "maybe" : "yes",
           sub: sp.uncategorized ? "Claude sorts these at your next check-in" : "Every transaction has a category" }),
-        tile({ label: "Bank feed", value: feed.connected ? (feed.last_error ? "Needs you" : "On") : "Off", icon: "bolt", tone: !feed.connected || feed.last_error ? "maybe" : "yes",
+        tile({ label: "Bank feed", value: feed.connected ? (feed.last_error ? "Needs you" : "On") : "Off", icon: icon("bolt"), tone: !feed.connected || feed.last_error ? "maybe" : "yes",
           sub: feed.connected ? (feed.last_error ?? `Synced ${day(feed.last_sync_at)}`) : "Connect it on the Accounts page" }),
       ),
       ...withSectionMap([
@@ -76,7 +75,7 @@ function byMonth(sp: Spending): HTMLElement {
     }
     return { label: shortMonth(m.month), title: month(m.month), parts };
   });
-  return section("By month", stackedBars(groups, keys, { lowerIsBetter: true }), legend(keys));
+  return section("By month", stackedBars(groups, keys, { format: dollars, lowerIsBetter: true }), legend(keys));
 }
 
 function repeating(sp: Spending): HTMLElement {

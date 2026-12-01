@@ -56,9 +56,10 @@ backlog of app ideas in `DATA_DIR/backlog.json` (`backlog.ts`). When asked
   number; keep math here, not in the PWA), `backup.ts`, `store.ts`. Schema
   changes are a new numbered file in `backend/migrations/` (never edit an
   applied one).
-- PWA: `web/src/views/*.ts`, one per nav page; click-to-edit is `editable` from `@brainbot/web-toolkit/soft`;
-  `chart.ts` (SVG charts), `ui.ts`, `fmt.ts`. Theme only through the toolkit's
-  CSS variables. No UI/chart frameworks.
+- PWA: `web/src/views/*.ts`, one per nav page, plus `fmt.ts` and `icons.ts`.
+  Page pieces, charts (pass `format: dollars`) and click-to-edit come from
+  `@brainbot/web-toolkit/soft`. Theme only through the toolkit's CSS variables.
+  No UI/chart frameworks.
 - Live refresh is automatic: any API write emits `changed`, and the open page
   re-renders the current view.
 

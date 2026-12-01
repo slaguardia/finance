@@ -1,9 +1,9 @@
 import type { View } from "@brainbot/web-toolkit/shell";
+import { muted, pageHead, section } from "@brainbot/web-toolkit/soft";
 import { button, table } from "@brainbot/web-toolkit/components";
 import { api, send, type AccessKey } from "../api";
 import { day, h } from "../fmt";
 import { icon } from "../icons";
-import { muted, pageHead, section } from "../ui";
 
 export const LogView = (): View => ({
   async mount(el) {

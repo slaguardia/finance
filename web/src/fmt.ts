@@ -36,14 +36,7 @@ export const shortMonth = (iso: string) => {
 export const ordinal = (n: number) => n + (["th", "st", "nd", "rd"][(n % 100 >> 3) ^ 1 && n % 10] || "th");
 export const todayIso = () => new Date().toLocaleDateString("en-CA"); // local date, YYYY-MM-DD
 
-export function h<K extends keyof HTMLElementTagNameMap>(
-  tag: K, attrs: Record<string, string> = {}, ...kids: (Node | string | null | undefined | false)[]
-): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
-  for (const k of kids) if (k !== null && k !== undefined && k !== false) el.append(k);
-  return el;
-}
+export { h } from "@brainbot/web-toolkit/soft";
 
 /** "$1,234.50" / "1234.5" → 1234.5; "" → null. Throws on junk. */
 export function parseMoney(v: string): number | null {

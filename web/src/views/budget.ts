@@ -2,8 +2,7 @@ import type { View } from "@brainbot/web-toolkit/shell";
 import { button, table } from "@brainbot/web-toolkit/components";
 import { api, send, type Doc, type Recurring } from "../api";
 import { h, lastMonths, month, monthName, ordinal, pct, shortMonth, usd0, usd2, parseMoney } from "../fmt";
-import { editable } from "@brainbot/web-toolkit/soft";
-import { pageHead, removeBtn, scrolledToEnd, section, splitBar, tile, tiles, withTip } from "../ui";
+import { editable, pageHead, removeBtn, scrolledToEnd, section, splitBar, tile, tiles, withTip } from "@brainbot/web-toolkit/soft";
 import { icon } from "../icons";
 
 const PER = [{ value: "week", label: "per week" }, { value: "month", label: "per month" }, { value: "year", label: "per year" }];
@@ -33,9 +32,9 @@ export const BudgetView = (): View => ({
     el.replaceChildren(
       pageHead("Budget", h("span", {}, "Click any value to change it. It saves straight away and everything else updates. ", missingJump(recurring))),
       tiles(
-        tile({ label: "Take-home a month", value: usd0(b.take_home), icon: "wallet", tone: "link" }),
-        tile({ label: "Fixed bills a month", value: usd0(b.fixed), icon: "calendar", tone: "maybe", sub: `${pct(b.fixed_share)} of take-home` }),
-        tile({ label: "Left after bills", value: usd0(b.left_over), icon: "piggy", tone: "yes", sub: "every month", trend: b.left_over >= 0 ? "up" : "down" }),
+        tile({ label: "Take-home a month", value: usd0(b.take_home), icon: icon("wallet"), tone: "link" }),
+        tile({ label: "Fixed bills a month", value: usd0(b.fixed), icon: icon("calendar"), tone: "maybe", sub: `${pct(b.fixed_share)} of take-home` }),
+        tile({ label: "Left after bills", value: usd0(b.left_over), icon: icon("piggy"), tone: "yes", sub: "every month", trend: b.left_over >= 0 ? "up" : "down" }),
       ),
       rentCard(recurring, docs),
       section("Income", table({

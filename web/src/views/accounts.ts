@@ -1,10 +1,8 @@
 import type { View } from "@brainbot/web-toolkit/shell";
-import { withSectionMap, editable } from "@brainbot/web-toolkit/soft";
+import { withSectionMap, editable, lineChart, muted, pageHead, removeBtn, section, splitBar, tile, tiles, type Tone, dollars } from "@brainbot/web-toolkit/soft";
 import { button, table } from "@brainbot/web-toolkit/components";
 import { api, send, type Account, type Breakdown } from "../api";
 import { day, h, month, rate, shortMonth, todayIso, usd0, usd2, parseMoney } from "../fmt";
-import { lineChart } from "../chart";
-import { muted, pageHead, removeBtn, section, splitBar, tile, tiles, type Tone } from "../ui";
 import { icon } from "../icons";
 import { feedCard } from "./feed";
 
@@ -31,7 +29,7 @@ export const AccountsView = (): View => ({
         const live = open.filter((a) => a.kind === k), late = live.filter((a) => a.overdue).length;
         return tile({
           label: k === "card" ? "Owed on cards" : k === "loan" ? "Left on loans" : KIND_LABEL[k],
-          value: usd0(sum(live)), icon: KIND_ICON[k], tone: KIND_TONE[k],
+          value: usd0(sum(live)), icon: icon(KIND_ICON[k]), tone: KIND_TONE[k],
           sub: plural(live.length, "account") + (late ? ` · ${late} to update` : ""),
         });
       })),
@@ -145,7 +143,7 @@ export const AccountView = (): View => ({
       section("History", pts.length ? lineChart(pts.map((b) => ({
         label: shortMonth(b.as_of), title: day(b.as_of), value: b.balance, t: Date.parse(b.as_of),
         notes: [b.rate != null ? `Rate ${rate(b.rate)}` : "", b.document ? `From ${b.document}` : "", b.note ?? ""].filter(Boolean),
-      })), { height: 260, lowerIsBetter: a.kind === "loan" || a.kind === "card" }) : muted("No balances yet. Log one on the Accounts page, or send Claude a statement.")),
+      })), { format: dollars, height: 260, lowerIsBetter: a.kind === "loan" || a.kind === "card" }) : muted("No balances yet. Log one on the Accounts page, or send Claude a statement.")),
       ...(breakdown ? [breakdownCard(breakdown)] : []),
       section("Balances", table({
         columns: ["As of", "Balance", "Rate", "Note", "From document", ""],
