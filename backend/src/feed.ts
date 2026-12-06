@@ -1,138 +1,241 @@
-// The bank feed: SimpleFIN Bridge (https://www.simplefin.org/protocol.html).
-// The owner pastes a one-time setup token; claiming it returns an access URL
-// with credentials in it, kept in DATA_DIR/simplefin.json (mode 600) and never
-// sent to the PWA, the connector or the backups. Once a day the sync logs each
-// matched account's balance (one per account per month, the latest wins, so
-// charts stay monthly) and adds new transactions for cash and card accounts.
+// The bank feed: Plaid (https://plaid.com/docs/). The owner pastes their Plaid
+// client ID and secret once, then links each bank through Plaid Link in the
+// browser. The keys and every bank's access token are credentials: they live
+// in DATA_DIR/plaid.json (mode 600) and never reach the PWA, the connector or
+// the backups. Once a day the sync logs each matched account's balance (one
+// per account per month, the latest wins, so charts stay monthly) and adds new
+// transactions for cash and card accounts.
 import fs from "node:fs";
 import path from "node:path";
 import { config } from "./config";
 import { db } from "./store";
-import { addTransactions, type NewTxn } from "./transactions";
+import { addTransactions, categorize, type NewTxn } from "./transactions";
 
-type Conn = {
-  access_url: string; connected_at: string; last_sync_at: string | null; last_error: string | null;
-  last_attempt_at?: string; history_for?: string[]; // feed accounts whose full history has been pulled
+/** What a linked bank is for: a bank or card (transactions), a student loan or an investment account (balances only). */
+export type BankKind = "bank" | "loan" | "investment";
+type Item = {
+  item_id: string; access_token: string; institution: string; kind: BankKind; added_at: string;
+  cursor: string; history_done: boolean; accounts: string[]; error: string | null; sign_in?: boolean;
 };
-type SfTxn = { id: string; posted: number; amount: string; description: string; payee?: string; memo?: string; mcc?: string; pending?: boolean };
-type SfAccount = { id: string; name: string; conn_id: string; currency: string; balance: string; "balance-date": number; transactions?: SfTxn[] };
-type SfSet = { errlist?: { code: string; msg: string; conn_id?: string; account_id?: string }[]; errors?: string[]; connections?: { conn_id: string; name: string }[]; accounts: SfAccount[] };
+type Conn = {
+  client_id: string; secret: string; saved_at: string; linked: number; items: Item[];
+  last_sync_at: string | null; last_error: string | null; last_attempt_at?: string;
+};
+type PlaidAccount = { account_id: string; name: string; official_name?: string | null; mask: string | null; type: string; subtype: string | null; balances: { current: number | null; available: number | null } };
+type PlaidTxn = { transaction_id: string; account_id: string; amount: number; date: string; name: string; merchant_name?: string | null; original_description?: string | null; pending: boolean };
+type PlaidErr = { error_type: string; error_code: string; error_message: string; display_message: string | null };
 
-/** A message meant for the owner (bad token, revoked access, the bank needs a sign-in). */
-export class FeedError extends Error {}
+/** A message meant for the owner (bad keys, a bank that needs a sign-in, Plaid down). */
+export class FeedError extends Error {
+  constructor(message: string, readonly code?: string) { super(message); }
+}
 
-const file = () => path.join(config.dataDir, "simplefin.json");
+const BASE = "https://production.plaid.com";
+/** The Trial plan's limit. Removing a bank doesn't give its connection back. */
+export const FREE_CONNECTIONS = 10;
+/** Errors only the owner can fix, by signing in again through Link. */
+const SIGN_IN = new Set(["ITEM_LOGIN_REQUIRED", "INVALID_CREDENTIALS", "INVALID_MFA", "INVALID_OTP", "PASSWORD_RESET_REQUIRED", "USER_SETUP_REQUIRED", "ITEM_LOCKED", "ACCESS_NOT_GRANTED", "PENDING_DISCONNECT"]);
+const PRODUCTS: Record<BankKind, string> = { bank: "transactions", loan: "liabilities", investment: "investments" };
+
+const file = () => path.join(config.dataDir, "plaid.json");
 const load = (): Conn | null => { try { return JSON.parse(fs.readFileSync(file(), "utf8")); } catch { return null; } };
 function save(c: Conn): void {
   fs.mkdirSync(config.dataDir, { recursive: true });
   fs.writeFileSync(file(), JSON.stringify(c, null, 2), { mode: 0o600 });
   fs.chmodSync(file(), 0o600);
 }
-const localDate = (epoch: number) => new Date(epoch * 1000).toLocaleDateString("en-CA");
+const today = () => new Date().toLocaleDateString("en-CA");
+
+async function plaid<T>(c: { client_id: string; secret: string }, route: string, body: object): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(BASE + route, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: c.client_id, secret: c.secret, ...body }) });
+  } catch { throw new FeedError("Couldn't reach Plaid. The next sync will try again."); }
+  const j = await res.json().catch(() => ({}));
+  if (res.ok) return j as T;
+  const e = j as Partial<PlaidErr>;
+  if (e.error_code === "INVALID_API_KEYS") throw new FeedError("Plaid rejected the client ID or secret. Copy both again from the Plaid Dashboard (Developers → Keys, the Production secret).", e.error_code);
+  throw new FeedError(e.display_message || e.error_message || `Plaid didn't answer (HTTP ${res.status}).`, e.error_code);
+}
 
 export function feedStatus() {
   const c = load();
   return {
-    connected: !!c, connected_at: c?.connected_at ?? null, last_sync_at: c?.last_sync_at ?? null, last_error: c?.last_error ?? null,
+    ready: !!c, connected: !!c?.items.length, connected_at: c?.saved_at ?? null, last_sync_at: c?.last_sync_at ?? null, last_error: c?.last_error ?? null,
+    connections_used: c?.linked ?? 0, connections_free: FREE_CONNECTIONS,
+    banks: (c?.items ?? []).map(({ item_id, institution, kind, added_at, history_done, error, sign_in }) => ({ item_id, institution, kind, added_at, history_done, error, sign_in: !!sign_in })),
     accounts: db().prepare("SELECT * FROM feed_accounts ORDER BY org, name").all(),
   };
 }
 
-/** Claim a setup token, save the access URL, and run the first sync (which pulls all the history the banks allow). */
-export async function connect(token: string) {
-  let claim: URL;
-  try { claim = new URL(Buffer.from(token.trim(), "base64").toString("utf8")); } catch { throw new FeedError("That isn't a SimpleFIN setup token. Copy the whole token from SimpleFIN Bridge."); }
-  if (claim.protocol !== "https:" || !/(^|\.)simplefin\.org$/.test(claim.hostname)) throw new FeedError("That token doesn't point at SimpleFIN Bridge.");
-  const res = await fetch(claim, { method: "POST", headers: { "Content-Length": "0" } });
-  if (res.status === 403) throw new FeedError("SimpleFIN refused that token: it was already used or doesn't exist. If you didn't use it, disable it in SimpleFIN Bridge and make a new one.");
-  if (!res.ok) throw new FeedError(`SimpleFIN didn't accept the token (HTTP ${res.status}). Try again in a minute.`);
-  const access = (await res.text()).trim();
-  try { new URL(access); } catch { throw new FeedError("SimpleFIN sent back something unexpected. Make a new setup token and try again."); }
-  save({ access_url: access, connected_at: new Date().toISOString(), last_sync_at: null, last_error: null });
-  return sync();
+/** Check and save the Plaid keys (creating a link token proves they work and costs nothing). */
+export async function saveKeys(client_id: string, secret: string): Promise<void> {
+  const keys = { client_id: client_id.trim(), secret: secret.trim() };
+  await plaid(keys, "/link/token/create", linkBody("bank"));
+  const c = load();
+  save(c ? { ...c, ...keys } : { ...keys, saved_at: new Date().toISOString(), linked: 0, items: [], last_sync_at: null, last_error: null });
 }
 
-/** Forget the access URL. The owner also disables it in SimpleFIN Bridge to cut it off there. */
-export function disconnect(): boolean {
-  if (!load()) return false;
+function linkBody(kind: BankKind, access_token?: string) {
+  const base = { client_name: "finance", language: "en", country_codes: ["US"], user: { client_user_id: "owner" } };
+  if (access_token) return { ...base, access_token }; // update mode: a fresh sign-in for a bank already linked
+  return { ...base, products: [PRODUCTS[kind]], ...(kind === "bank" ? { transactions: { days_requested: 730 } } : {}) };
+}
+
+/** A Link token for adding a bank, or (with item_id) for signing in to one again. */
+export async function linkToken(kind: BankKind, item_id?: string): Promise<string> {
+  const c = need();
+  const item = item_id ? c.items.find((i) => i.item_id === item_id) : undefined;
+  if (item_id && !item) throw new FeedError("That bank isn't linked.");
+  if (!item && c.linked >= FREE_CONNECTIONS) throw new FeedError(`All ${FREE_CONNECTIONS} of Plaid's free connections are used. More needs a paid Plaid plan.`);
+  const r = await plaid<{ link_token: string }>(c, "/link/token/create", linkBody(item?.kind ?? kind, item?.access_token));
+  return r.link_token;
+}
+
+/** Swap the token Link handed back for a lasting access token, then pull the new bank. */
+export async function addBank(public_token: string, institution: string, kind: BankKind) {
+  const c = need();
+  const r = await plaid<{ access_token: string; item_id: string }>(c, "/item/public_token/exchange", { public_token });
+  c.items.push({ item_id: r.item_id, access_token: r.access_token, institution: institution || "Bank", kind, added_at: new Date().toISOString(), cursor: "", history_done: kind !== "bank", accounts: [], error: null });
+  c.linked++;
+  save(c);
+  return sync({ force: true });
+}
+
+/** Unlink one bank at Plaid (which ends its billing) and forget its accounts. Transactions already stored stay. */
+export async function removeBank(item_id: string): Promise<string> {
+  const c = need();
+  const item = c.items.find((i) => i.item_id === item_id);
+  if (!item) throw new FeedError("That bank isn't linked.");
+  await unlink(c, item);
+  c.items = c.items.filter((i) => i !== item);
+  dropAccounts(item.accounts);
+  save(c);
+  return item.institution;
+}
+
+/** Unlink every bank and forget the keys. */
+export async function disconnect(): Promise<boolean> {
+  const c = load();
+  if (!c) return false;
+  for (const item of c.items) { await unlink(c, item); dropAccounts(item.accounts); }
   fs.rmSync(file());
   return true;
 }
 
-async function fetchAccounts(c: Conn, start: number, end: number): Promise<SfSet> {
-  const u = new URL(c.access_url);
-  const auth = Buffer.from(`${decodeURIComponent(u.username)}:${decodeURIComponent(u.password)}`).toString("base64");
-  u.username = ""; u.password = "";
-  const res = await fetch(`${u.toString().replace(/\/$/, "")}/accounts?version=2&start-date=${start}&end-date=${end}`, { headers: { Authorization: `Basic ${auth}` } });
-  if (res.status === 403) throw new FeedError("SimpleFIN says this app's access was disabled or its credentials are wrong. Reconnect with a new setup token.");
-  if (res.status === 402) throw new FeedError("SimpleFIN says your Bridge subscription needs payment.");
-  if (!res.ok) throw new FeedError(`SimpleFIN didn't answer (HTTP ${res.status}). The next sync will try again.`);
-  return res.json() as Promise<SfSet>;
+async function unlink(c: Conn, item: Item): Promise<void> {
+  try { await plaid(c, "/item/remove", { access_token: item.access_token }); }
+  catch (e) { if (!(e instanceof FeedError && e.code === "ITEM_NOT_FOUND")) throw e; }
+}
+
+function dropAccounts(ids: string[]): void {
+  const del = db().prepare("DELETE FROM feed_accounts WHERE feed_id=?");
+  for (const id of ids) del.run(id);
+}
+
+/** A feed account was just matched: re-read its bank's whole history on the next sync so its past transactions come in. */
+export function rereadHistory(feed_id: string): void {
+  const c = load();
+  const item = c?.items.find((i) => i.accounts.includes(feed_id));
+  if (!c || !item || item.kind !== "bank") return;
+  item.cursor = "";
+  save(c);
+}
+
+function need(): Conn {
+  const c = load();
+  if (!c) throw new FeedError("Add your Plaid keys first.");
+  return c;
+}
+
+/** Pull balances for every bank, and new transactions for banks and cards. */
+export async function sync(opts: { force?: boolean } = {}): Promise<{ balances: number; transactions: number; errors: string[] }> {
+  const c = need();
+  if (!c.items.length) throw new FeedError("No banks are linked yet.");
+  if (!opts.force && c.last_attempt_at && Date.now() - Date.parse(c.last_attempt_at) < 60_000) throw new FeedError("The bank feed synced under a minute ago. Try again shortly.");
+  c.last_attempt_at = new Date().toISOString();
+  save(c);
+
+  let balances = 0, transactions = 0;
+  const errors: string[] = [];
+  for (const item of c.items) {
+    try {
+      const accounts = (await plaid<{ accounts: PlaidAccount[] }>(c, "/accounts/get", { access_token: item.access_token })).accounts;
+      item.accounts = accounts.map((a) => a.account_id);
+      upsertFeedAccounts(accounts, item.institution);
+      balances += logBalances(accounts);
+      if (item.kind === "bank") transactions += await syncTransactions(c, item);
+      item.error = null; item.sign_in = false;
+    } catch (e) {
+      if (!(e instanceof FeedError)) throw e;
+      item.sign_in = !!e.code && SIGN_IN.has(e.code);
+      item.error = item.sign_in ? `${item.institution} needs you to sign in again (Accounts page, Bank feed).` : `${item.institution}: ${e.message}`;
+      errors.push(item.error);
+    }
+    // The accounts table flags only what the owner can fix: a bank that wants a fresh sign-in.
+    const mark = db().prepare("UPDATE feed_accounts SET error=? WHERE feed_id=?");
+    for (const id of item.accounts) mark.run(item.sign_in ? item.error : null, id);
+  }
+  save({ ...c, last_sync_at: new Date().toISOString(), last_error: errors.length ? errors.join(" ") : null });
+  return { balances, transactions, errors };
 }
 
 /**
- * Pull balances and transactions. The first sync walks back in 44-day windows
- * (SimpleFIN recommends at most 45) until a window is empty, up to about a year; later syncs
- * re-read from five days before the last one, so late-posting charges land.
+ * Page through /transactions/sync from the saved cursor. Only matched cash and
+ * card accounts keep their transactions; matching one later resets the cursor so
+ * its history comes in then. Pending charges wait until they post.
  */
-export async function sync(): Promise<{ balances: number; transactions: number; errors: string[] }> {
-  const c0 = load();
-  if (!c0) throw new FeedError("The bank feed isn't connected.");
-  // SimpleFIN disables access that asks more than about 24 times a day, so never retry fast.
-  if (c0.last_attempt_at && Date.now() - Date.parse(c0.last_attempt_at) < 60_000) throw new FeedError("The bank feed synced under a minute ago. Try again shortly.");
-  const c: Conn = { ...c0, last_attempt_at: new Date().toISOString() };
-  save(c);
-  const now = Math.floor(Date.now() / 1000), DAY = 86_400;
-  const wanted = [...matched().entries()].filter(([, a]) => ["cash", "card"].includes(a.kind)).map(([id]) => id);
-  const needHistory = wanted.some((id) => !(c.history_for ?? []).includes(id));
-  const windows: [number, number][] = [];
-  // History (about a year) only for accounts we track; with none matched yet (just connected), one call lists the accounts.
-  // Windows run newest first and stay within SimpleFIN's recommended 45 days.
-  const W = 44 * DAY;
-  const from = needHistory ? now - 9 * W : c.last_sync_at ? Math.floor(Date.parse(c.last_sync_at) / 1000) - 5 * DAY : now - 30 * DAY;
-  for (let end = now + DAY; end > from; end -= W) windows.push([Math.max(from, end - W), end]);
-
-  const errors = new Set<string>();
-  const accountErrors = new Map<string, string>();
-  let latest: SfSet | null = null, balances = 0;
-  const txns: NewTxn[] = [];
-  try {
-    for (const [start, end] of windows) {
-      const set = await fetchAccounts(c, start, end);
-      latest ??= set;
-      const conns = new Map((set.connections ?? []).map((x) => [x.conn_id, x.name]));
-      for (const e of set.errlist ?? []) {
-        errors.add(e.msg);
-        for (const a of set.accounts) if (a.id === e.account_id || (e.conn_id && a.conn_id === e.conn_id)) accountErrors.set(a.id, e.msg);
+async function syncTransactions(c: Conn, item: Item): Promise<number> {
+  const m = matched();
+  const take = (t: PlaidTxn) => { const ours = m.get(t.account_id); return !t.pending && ours && ["cash", "card"].includes(ours.kind) ? ours : null; };
+  for (let attempt = 0; ; attempt++) {
+    let cursor = item.cursor;
+    const added: NewTxn[] = [], modified: NewTxn[] = [], removed: { account_id: string; transaction_id: string }[] = [];
+    try {
+      for (;;) {
+        const r = await plaid<{ added: PlaidTxn[]; modified: PlaidTxn[]; removed: { account_id: string; transaction_id: string }[]; next_cursor: string; has_more: boolean; transactions_update_status: string }>(
+          c, "/transactions/sync", { access_token: item.access_token, count: 500, options: { include_original_description: true }, ...(cursor ? { cursor } : {}) });
+        for (const t of r.added) { const ours = take(t); if (ours) added.push(row(t, ours.id)); }
+        for (const t of r.modified) { const ours = take(t); if (ours) modified.push(row(t, ours.id)); }
+        removed.push(...r.removed);
+        if (r.next_cursor) cursor = r.next_cursor;
+        item.history_done ||= r.transactions_update_status === "HISTORICAL_UPDATE_COMPLETE";
+        if (!r.has_more) break;
       }
-      // Plain-string notices are mostly advice about request size, not something the owner can act on.
-      for (const e of set.errors ?? []) if (!/date range|capped/i.test(e)) errors.add(e);
-      upsertFeedAccounts(set, conns, latest === set);
-      txns.push(...collect(set));
-      if (latest !== set && !set.accounts.some((a) => a.transactions?.length)) break; // walked past the start of the history
+    } catch (e) {
+      // Plaid changed the data mid-way: start the whole loop over from the saved cursor, once.
+      if (e instanceof FeedError && e.code === "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION" && attempt === 0) continue;
+      throw e;
     }
-    if (latest) balances = logBalances(latest);
-  } catch (e) {
-    save({ ...c, last_error: (e as Error).message });
-    throw e;
+    const n = addTransactions(added).length;
+    const upd = db().prepare("UPDATE transactions SET posted=?, amount=?, description=?, payee=? WHERE feed_id=? AND feed_txn_id=?");
+    const del = db().prepare("DELETE FROM transactions WHERE feed_id=? AND feed_txn_id=?");
+    db().transaction(() => {
+      for (const t of modified) upd.run(t.posted, t.amount, t.description, t.payee, t.feed_id, t.feed_txn_id);
+      for (const t of removed) del.run(t.account_id, t.transaction_id);
+    })();
+    if (modified.length) categorize();
+    item.cursor = cursor;
+    return n;
   }
-  const upd = db().prepare("UPDATE feed_accounts SET error=? WHERE feed_id=?");
-  for (const a of latest?.accounts ?? []) upd.run(accountErrors.get(a.id) ?? null, a.id);
-  const added = addTransactions(txns);
-  save({ ...c, last_sync_at: new Date().toISOString(), last_error: errors.size ? [...errors].join(" ") : null,
-    history_for: needHistory ? [...new Set([...(c.history_for ?? []), ...wanted])] : c.history_for });
-  return { balances, transactions: added.length, errors: [...errors] };
 }
 
-function upsertFeedAccounts(set: SfSet, conns: Map<string, string>, newest: boolean): void {
+/** Plaid counts money out as positive; this app counts it as negative. */
+const row = (t: PlaidTxn, account_id: string): NewTxn => ({
+  account_id, posted: t.date, amount: -t.amount, description: t.original_description || t.name || t.merchant_name || "(no description)",
+  payee: t.merchant_name || null, feed_id: t.account_id, feed_txn_id: t.transaction_id,
+});
+
+/** Owed is stored negative here, as the feed table always has (Plaid reports a card or loan's balance owed as positive). */
+const signed = (a: PlaidAccount) => a.balances.current == null ? null : ["credit", "loan"].includes(a.type) ? -a.balances.current : a.balances.current;
+
+function upsertFeedAccounts(accounts: PlaidAccount[], institution: string): void {
   const ins = db().prepare(`INSERT INTO feed_accounts (feed_id, name, org, balance, balance_date) VALUES (?, ?, ?, ?, ?)
-    ON CONFLICT (feed_id) DO UPDATE SET name=excluded.name, org=excluded.org, seen_at=datetime('now'),
-      balance=CASE WHEN ? THEN excluded.balance ELSE feed_accounts.balance END,
-      balance_date=CASE WHEN ? THEN excluded.balance_date ELSE feed_accounts.balance_date END`);
-  for (const a of set.accounts) {
-    const isNew = !db().prepare("SELECT 1 FROM feed_accounts WHERE feed_id=?").get(a.id);
-    ins.run(a.id, a.name, conns.get(a.conn_id) ?? null, Number(a.balance), localDate(a["balance-date"]), newest ? 1 : 0, newest ? 1 : 0);
-    if (isNew) autoMatch(a.id);
+    ON CONFLICT (feed_id) DO UPDATE SET name=excluded.name, org=excluded.org, seen_at=datetime('now'), balance=excluded.balance, balance_date=excluded.balance_date`);
+  for (const a of accounts) {
+    const isNew = !db().prepare("SELECT 1 FROM feed_accounts WHERE feed_id=?").get(a.account_id);
+    ins.run(a.account_id, a.mask ? `${a.name} ••${a.mask}` : a.name, institution, signed(a), today());
+    if (isNew) autoMatch(a.account_id);
   }
 }
 
@@ -149,41 +252,23 @@ function autoMatch(feedId: string): void {
 const matched = () => new Map((db().prepare(`SELECT f.feed_id, a.id, a.kind FROM feed_accounts f JOIN accounts a ON a.id=f.account_id WHERE f.ignored=0`).all() as
   { feed_id: string; id: string; kind: string }[]).map((r) => [r.feed_id, r]));
 
-/** Transactions for matched cash and card accounts; loans and retirement accounts only get balances. */
-function collect(set: SfSet): NewTxn[] {
-  const m = matched(), out: NewTxn[] = [];
-  for (const a of set.accounts) {
-    const ours = m.get(a.id);
-    if (!ours || !["cash", "card"].includes(ours.kind)) continue;
-    for (const t of a.transactions ?? []) {
-      if (t.pending || !t.posted) continue;
-      out.push({
-        account_id: ours.id, posted: localDate(t.posted), amount: Number(t.amount), description: t.description || t.payee || "(no description)",
-        payee: t.payee || null, memo: t.memo || null, mcc: t.mcc || null, feed_id: a.id, feed_txn_id: t.id,
-      });
-    }
-  }
-  return out;
-}
-
 /**
- * Log each matched account's balance on the feed's date. Cards and loans are
- * stored as what's owed (the feed reports that as negative). A balance typed or
- * filed from a statement on the same day wins over the feed's.
+ * Log each matched account's balance as of today. Cards and loans are stored
+ * as what's owed. A balance typed or filed from a statement on the same day
+ * wins over the feed's.
  */
-function logBalances(set: SfSet): number {
-  const m = matched();
+function logBalances(accounts: PlaidAccount[]): number {
+  const m = matched(), as_of = today();
   const drop = db().prepare("DELETE FROM balances WHERE account_id=? AND source='feed' AND substr(as_of, 1, 7)=substr(?, 1, 7) AND as_of<>?");
   const put = db().prepare(`INSERT INTO balances (account_id, as_of, balance, rate, source)
     VALUES (?, ?, ?, (SELECT rate FROM balances WHERE account_id=? AND rate IS NOT NULL ORDER BY as_of DESC LIMIT 1), 'feed')
     ON CONFLICT (account_id, as_of) DO UPDATE SET balance=excluded.balance WHERE balances.source='feed'`);
   let n = 0;
   db().transaction(() => {
-    for (const a of set.accounts) {
-      const ours = m.get(a.id);
-      if (!ours) continue;
-      const as_of = localDate(a["balance-date"]);
-      const value = ["card", "loan"].includes(ours.kind) ? -Number(a.balance) : Number(a.balance);
+    for (const a of accounts) {
+      const ours = m.get(a.account_id), b = signed(a);
+      if (!ours || b == null) continue;
+      const value = ["card", "loan"].includes(ours.kind) ? -b : b;
       drop.run(ours.id, as_of, as_of);
       n += put.run(ours.id, as_of, Math.round(value * 100) / 100, ours.id).changes;
     }
@@ -191,20 +276,26 @@ function logBalances(set: SfSet): number {
   return n;
 }
 
-/** Sync once a day after FEED_HOUR (local time), with a 20-hour gap so restarts don't double up, and 3 hours after a failure. */
+/**
+ * Sync once a day after FEED_HOUR (local time), with a 20-hour gap so restarts
+ * don't double up, and 3 hours after a failure. A bank linked in the last day
+ * whose history Plaid is still gathering gets checked every 15 minutes until it's in.
+ */
 export function scheduleFeedSync(onChange: (summary: string) => void): void {
   const tick = () => {
     const c = load();
-    if (!c || new Date().getHours() < config.feedHour) return;
-    if (c.last_sync_at && Date.now() - Date.parse(c.last_sync_at) < 20 * 3_600_000) return;
-    if (c.last_attempt_at && Date.now() - Date.parse(c.last_attempt_at) < 3 * 3_600_000) return; // after a failure, wait a few hours
+    if (!c?.items.length) return;
+    const since = (t?: string | null) => (t ? Date.now() - Date.parse(t) : Infinity);
+    const gathering = c.items.some((i) => !i.history_done && since(i.added_at) < 24 * 3_600_000) && since(c.last_attempt_at) > 15 * 60_000;
+    const daily = new Date().getHours() >= config.feedHour && since(c.last_sync_at) > 20 * 3_600_000 && since(c.last_attempt_at) > 3 * 3_600_000;
+    if (!gathering && !daily) return;
     sync().then((r) => { if (r.balances || r.transactions || r.errors.length) onChange(feedSummary(r)); })
       .catch((e) => { console.error("[feed]", e.message); onChange(`Bank feed sync failed: ${e.message}`); });
   };
   setTimeout(tick, 30_000);
-  setInterval(tick, 10 * 60_000);
+  setInterval(tick, 5 * 60_000);
 }
 
 export const feedSummary = (r: { balances: number; transactions: number; errors: string[] }) =>
   `Bank feed: ${r.balances} balance${r.balances === 1 ? "" : "s"}, ${r.transactions} new transaction${r.transactions === 1 ? "" : "s"}` +
-  (r.errors.length ? `. SimpleFIN says: ${r.errors.join(" ")}` : "");
+  (r.errors.length ? `. ${r.errors.join(" ")}` : "");

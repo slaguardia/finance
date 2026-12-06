@@ -29,26 +29,23 @@ is stored and backed up. Every change goes in an activity log.
 ## The bank feed
 
 Statements are optional once the bank feed is on. It connects through
-[SimpleFIN Bridge](https://beta-bridge.simplefin.org/) (a read-only feed, $15 a
-year, built on MX): you connect your banks in Bridge, paste its one-time setup
-token on the Accounts page, and match each feed account to one of yours. Once a
-day the app logs each matched account's balance (one point per month, the latest
-wins, and a balance typed or filed from a statement that day wins over the
-feed's) and pulls new transactions for cash and card accounts. The first sync
-for a newly matched account pulls about a year of history. The access URL the
-token turns into is a credential: it lives in `DATA_DIR/simplefin.json` (mode
-600) and never reaches the PWA, the connector or the backups. Problems
-(SimpleFIN errors, a bank that needs you to sign in again, unmatched accounts)
-show up in the overview's "needs updating" list. For a card the feed can't
-reach, its statement's transactions can be added by hand or by an agent
+[Plaid](https://plaid.com/) (read-only; Plaid's free Trial plan covers 10 bank
+connections, and removing one doesn't give it back): you sign up for a Plaid
+developer account, paste its client ID and Production secret on the Accounts
+page, add each bank through Plaid Link (bank or card, student loan, or
+retirement/investment account), and match each feed account to one of yours.
+Once a day the app logs each matched account's balance (one point per month,
+the latest wins, and a balance typed or filed from a statement that day wins
+over the feed's) and pulls new transactions for cash and card accounts. Banks
+and cards ask Plaid for 24 months of history; matching an account later re-reads
+its bank's history so its past transactions come in. The keys and each bank's
+access token are credentials: they live in `DATA_DIR/plaid.json` (mode 600) and
+never reach the PWA, the connector or the backups. Problems (a bank that needs
+you to sign in again, which the card fixes through Link, Plaid errors, unmatched
+accounts) show up in the overview's "needs updating" list. For a card the feed
+can't reach, its statement's transactions can be added by hand or by an agent
 (`POST /api/transactions`); when the feed later covers it, feed rows take those
 over instead of duplicating them.
-
-Transactions are sorted into categories automatically: a category picked by
-hand always wins, then rules ("anything containing UBER EATS is Dining"), then
-money moving between two tracked accounts (Transfer), money into a cash account
-(Income), then the merchant category code the bank sent. Spending is money out
-of cash and card accounts, less refunds, without Transfer and Income.
 
 ## What it shows
 
@@ -147,11 +144,14 @@ PUT    /api/documents/:id/file           raw body, Content-Type + X-Filename hea
 GET    /api/documents/:id/file
 GET    /api/documents/export?since=YYYY-MM-DD   every stored statement since that date, as a zip
 POST   /api/import                       {accounts, balances, notes, recurring, income, documents, source?}
-GET    /api/feed                         bank feed status and its accounts (never the access URL)
-POST   /api/feed/connect                 {token}  claim a SimpleFIN setup token, then sync
+GET    /api/feed                         bank feed status, linked banks and their accounts (never keys or tokens)
+PUT    /api/feed/keys                    {client_id, secret}  check and save the Plaid keys
+POST   /api/feed/link-token              {kind: bank|loan|investment, item_id?}  a Plaid Link token (item_id = sign in again)
+POST   /api/feed/banks                   {public_token, institution, kind}  link a bank Link returned, then sync
+DELETE /api/feed/banks/:item_id          unlink one bank at Plaid (ends its billing)
 POST   /api/feed/sync                    pull now (at most once a minute; it also runs daily after FEED_HOUR)
 PATCH  /api/feed/accounts/:feed_id       {account_id?, ignored?}  which of ours a feed account is
-DELETE /api/feed                         forget the access URL
+DELETE /api/feed                         unlink every bank and forget the keys
 GET    /api/transactions?from&to&account_id&category&uncategorized=1&q&limit
 POST   /api/transactions                 {account_id, document_id?, transactions: [{posted, amount, description, payee?}]}  from a statement; duplicates skipped
 PATCH  /api/transactions/:id             {category?, notes?}  (category null = back to automatic)

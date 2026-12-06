@@ -13,7 +13,7 @@ import { zip } from "./zip";
 import { handleMcp } from "./mcp";
 import { createKey, listKeys, revokeKey } from "./keys";
 import { addBacklog, listBacklog, removeBacklog, updateBacklog } from "./backlog";
-import { connect, disconnect, feedStatus, feedSummary, FeedError, scheduleFeedSync, sync } from "./feed";
+import { addBank, disconnect, feedStatus, feedSummary, FeedError, linkToken, removeBank, rereadHistory, saveKeys, scheduleFeedSync, sync, type BankKind } from "./feed";
 import { addTransactions, categorize, CATEGORIES } from "./transactions";
 
 const usd = (n: number | null | undefined) =>
@@ -363,13 +363,28 @@ export function createApp() {
     res.json({ ok: true });
   }));
 
-  // --- the bank feed (SimpleFIN); the access URL never leaves feed.ts ---
+  // --- the bank feed (Plaid); the keys and access tokens never leave feed.ts ---
   const feed = <T>(p: Promise<T>) => p.catch((e) => { throw e instanceof FeedError ? new Bad(e.message) : e; });
+  const kindOf = (v: unknown): BankKind => (v === "loan" || v === "investment" ? v : "bank");
   app.get("/api/feed", (_req, res) => res.json(feedStatus()));
-  app.post("/api/feed/connect", wrap(async (req, res) => {
-    const r = await feed(connect(String(need(req.body.token, "token"))));
-    changed(`Connected the bank feed. ${feedSummary(r)}`);
+  app.put("/api/feed/keys", wrap(async (req, res) => {
+    await feed(saveKeys(String(need(req.body.client_id, "client_id")), String(need(req.body.secret, "secret"))));
+    changed("Saved the Plaid keys");
+    res.json(feedStatus());
+  }));
+  app.post("/api/feed/link-token", wrap(async (req, res) => {
+    res.json({ link_token: await feed(linkToken(kindOf(req.body.kind), req.body.item_id || undefined)) });
+  }));
+  app.post("/api/feed/banks", wrap(async (req, res) => {
+    const name = String(req.body.institution ?? "");
+    const r = await feed(addBank(String(need(req.body.public_token, "public_token")), name, kindOf(req.body.kind)));
+    changed(`Linked ${name || "a bank"} to the bank feed. ${feedSummary(r)}`);
     res.json({ ...r, ...feedStatus() });
+  }));
+  app.delete("/api/feed/banks/:item_id", wrap(async (req, res) => {
+    const name = await feed(removeBank(req.params.item_id));
+    changed(`Removed ${name} from the bank feed`);
+    res.json({ ok: true });
   }));
   app.post("/api/feed/sync", wrap(async (_req, res) => {
     const r = await feed(sync());
@@ -383,12 +398,13 @@ export function createApp() {
     if ("ignored" in fields) fields.ignored = fields.ignored ? 1 : 0;
     if (fields.account_id) fields.ignored = 0;
     update("feed_accounts", "feed_id", req.params.feed_id, fields);
+    if (fields.account_id) rereadHistory(req.params.feed_id);
     const to = fields.account_id ? (db().prepare("SELECT name FROM accounts WHERE id=?").get(fields.account_id) as any)?.name : null;
     changed(fields.ignored ? `Bank feed: not tracking ${f.name}` : to ? `Bank feed: ${f.name} → ${to}` : `Bank feed: unmatched ${f.name}`);
     res.json({ ok: true });
   }));
-  app.delete("/api/feed", wrap((_req, res) => {
-    if (!disconnect()) throw new Bad("the bank feed isn't connected");
+  app.delete("/api/feed", wrap(async (_req, res) => {
+    if (!(await feed(disconnect()))) throw new Bad("the bank feed isn't set up");
     changed("Disconnected the bank feed");
     res.json({ ok: true });
   }));

@@ -29,14 +29,16 @@ type, issuer and doc_date with `PATCH`).
 
 ## Transactions and the bank feed
 
-Balances and cash/card transactions arrive daily from SimpleFIN (`feed.ts`);
+Balances and cash/card transactions arrive daily from Plaid (`feed.ts`);
 sorting lives in `transactions.ts`, spending math in `calc.ts`. At a check-in,
 sort what's uncategorized (`GET /api/transactions?uncategorized=1`): add a rule
 (`POST /api/rules`) for any merchant that recurs, `POST /api/transactions/categorize`
 for one-offs. For a card the feed can't reach, read the statement's transactions
 into `POST /api/transactions` (money out negative) with the statement's
-`document_id`. SimpleFIN disables access that asks more than about 24 times a
-day: never loop `POST /api/feed/sync`. Never log or print `simplefin.json`.
+`document_id`. Never loop `POST /api/feed/sync`, and never log or print
+`plaid.json` (the Plaid keys and every bank's access token). Plaid's free plan
+allows 10 bank connections ever: removing a bank doesn't free one, so never
+unlink and relink a bank to fix it (use "Sign in again", which is Link's update mode).
 
 ## The Claude connector and the backlog
 
