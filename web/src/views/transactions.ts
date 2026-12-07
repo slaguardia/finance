@@ -1,6 +1,6 @@
 // Spending → Transactions: find any transaction and fix its category, one at a time or many at once.
 import type { View } from "@brainbot/web-toolkit/shell";
-import { muted, pageHead, removeBtn, section } from "@brainbot/web-toolkit/soft";
+import { muted, pageHead } from "@brainbot/web-toolkit/soft";
 import { button, table } from "@brainbot/web-toolkit/components";
 import { api, send, type Txn } from "../api";
 import { day, h, month, todayIso, usd0, usd2 } from "../fmt";
@@ -61,7 +61,7 @@ export const TransactionsView = (): View => ({
   async mount(el) {
     takeHandoff();
     // One round trip: the list itself brings the category names.
-    const [accounts, rules, first] = await Promise.all([api.accounts(), api.rules(), api.transactions(query())]);
+    const [accounts, first] = await Promise.all([api.accounts(), api.transactions(query())]);
     const categories = first.categories;
     const money = accounts.filter((a) => (a.kind === "cash" || a.kind === "card") && !a.closed);
     const list = h("div", {});
@@ -84,7 +84,6 @@ export const TransactionsView = (): View => ({
       pageHead("Transactions", "Every cash and card transaction. Fix a category by clicking it, or tick several to sort them together. Type a new name in the list to make your own category, like a trip."),
       spendTabs("#transactions"),
       h("section", { class: "fn-card fn-txns" }, h("div", { class: "fn-txn-filters" }, q, cat, acct, per), list),
-      rulesCard(rules, categories),
     );
     draw(list, first, categories);
   },
@@ -144,23 +143,4 @@ function txnRow(t: Txn, categories: string[]): (string | Node)[] {
       pick: (c) => send("PATCH", `/api/transactions/${t.id}`, { category: c }) }),
     t.amount > 0 ? h("span", { class: "fn-up" }, `+${usd2(t.amount)}`) : usd2(t.amount),
   ];
-}
-
-function rulesCard(rules: { id: number; pattern: string; category: string }[], categories: string[]): HTMLElement {
-  const pattern = h("input", { class: "fn-input", placeholder: "Text to match, e.g. UBER EATS", "aria-label": "Pattern" }) as HTMLInputElement;
-  let category = "";
-  const cat = filterSelect({ items: categories.map((c) => ({ value: c, label: c, color: catColor(c) })), selected: [], search: true,
-    all: "Choose a category", noun: "", aria: "Category for the rule", change: ([v]) => { category = v ?? ""; } });
-  const add = button({ label: "Add rule", onClick: () => {
-    if (!pattern.value.trim() || !category) return alert("Enter the text to match and choose a category.");
-    send("POST", "/api/rules", { pattern: pattern.value, category }).catch((e) => alert(e.message));
-  } });
-  return section("Sorting rules",
-    h("p", { class: "fn-muted fn-note" }, "Anything whose merchant or description contains the text gets the category, past and future. A category you pick by hand on one transaction always wins."),
-    rules.length ? table({
-      columns: ["Contains", "Category", ""],
-      rows: rules.map((r) => [r.pattern, h("span", { class: "fn-tag fn-tag-static", style: `--c:${catColor(r.category)}` }, r.category),
-        removeBtn(`the rule "${r.pattern}"`, () => send("DELETE", `/api/rules/${r.id}`))]),
-    }) : muted("No rules yet. Claude adds them as it sorts your transactions."),
-    h("div", { class: "fn-txn-filters fn-rules-add" }, pattern, cat, add));
 }

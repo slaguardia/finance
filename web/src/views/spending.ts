@@ -4,7 +4,7 @@ import { legend, stackedBars, pageHead, pageTabs, section, dollars } from "@brai
 import { api, type Feed, type Spending } from "../api";
 import { h, month, shortMonth } from "../fmt";
 
-const TABS = [["#spending", "Overview"], ["#recurring", "Recurring"], ["#transactions", "Transactions"]] as const;
+const TABS = [["#spending", "Overview"], ["#recurring", "Recurring"], ["#transactions", "Transactions"], ["#rules", "Rules"]] as const;
 export const spendTabs = (on: string) => pageTabs("Spending pages", TABS, on);
 
 /** Charts show the five biggest categories; the rest (and anything not sorted yet) fold into "Everything else". */

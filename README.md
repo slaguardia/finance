@@ -70,7 +70,9 @@ over instead of duplicating them.
   - **Transactions:** every transaction, filtered by text, categories,
     accounts (pick several of each) and period; fix one category from its tag (search, or type a new name to
     make your own category, like a trip), or tick several and sort them
-    together; plus the sorting rules.
+    together.
+  - **Rules:** text that sorts matching transactions into a category, past
+    and future; add or remove them.
 - **Debt:** each loan's balance, rate and status, the payoff chart, and the
   interest accruing each month.
 - **Documents:** a grid of which statements are on file for each account, month
