@@ -13,7 +13,7 @@ export type Recurring = {
   id: number; name: string; frequency: Frequency; amount: number | null; due_day: number | null;
   due_month: number | null; start_date: string | null; category: string | null; active: number; notes: string | null; monthly: number; missing: string[];
   /** The real charges found for it, newest first (last ~13 months). */
-  charges: { posted: string; amount: number; account: string }[];
+  charges: { id: number; posted: string; amount: number; account: string }[];
 };
 export type Deposit = { source: string; count: number; typical: number; last: string; total: number };
 export type Income = { id: number; label: string; amount: number; per: "week" | "month" | "year" };
@@ -34,7 +34,7 @@ export type Feed = {
 };
 export type Txn = {
   id: number; account_id: string; account: string; posted: string; amount: number; description: string; payee: string | null; memo: string | null;
-  mcc: string | null; category: string | null; category_source: string | null; notes: string | null; document_id: number | null; merchant: string;
+  mcc: string | null; category: string | null; category_source: string | null; group_name: string | null; notes: string | null; document_id: number | null; merchant: string;
 };
 export type Spending = {
   months: string[];
@@ -44,7 +44,8 @@ export type Spending = {
   repeating: { merchant: string; typical: number; months: number; last: string; category: string | null; in_budget: boolean }[];
   /** The last twelve full months by category, biggest first. */
   categories: { category: string; spent: number; monthly: number; share: number; top: { merchant: string; spent: number }[] }[];
-  year: string[]; scope: string; rent: boolean; accounts: { id: string; name: string; kind: string }[];
+  year: string[]; scope: string; bills: boolean; grouped: boolean;
+  groups: { name: string; count: number; spent: number; from: string; to: string; top: { category: string; spent: number }[] }[]; accounts: { id: string; name: string; kind: string }[];
   n: number; uncategorized: number | null; since: string | null; latest: string | null;
 };
 export type Rule = { id: number; pattern: string; category: string };
@@ -80,9 +81,10 @@ export const api = {
   keys: () => get<{ keys: AccessKey[] }>("/api/keys").then((d) => d.keys),
   backlog: () => get<{ backlog: BacklogItem[] }>("/api/backlog").then((d) => d.backlog),
   feed: () => get<Feed>("/api/feed"),
-  spending: (months = 6, scope = "all", rent = true) => get<Spending>(`/api/spending?${new URLSearchParams({ months: String(months), scope, rent: rent ? "1" : "0" })}`),
+  spending: (months = 6, scope = "all", bills = true, groups = true) =>
+    get<Spending>(`/api/spending?${new URLSearchParams({ months: String(months), scope, bills: bills ? "1" : "0", groups: groups ? "1" : "0" })}`),
   transactions: (q: Record<string, string> = {}) =>
-    get<{ transactions: Txn[]; categories: string[]; summary: { count: number; out: number; in: number } }>(`/api/transactions?${new URLSearchParams(q)}`),
+    get<{ transactions: Txn[]; categories: string[]; groups: string[]; summary: { count: number; out: number; in: number } }>(`/api/transactions?${new URLSearchParams(q)}`),
   deposits: () => get<{ deposits: Deposit[] }>("/api/income/deposits").then((d) => d.deposits),
   rules: () => get<{ rules: Rule[] }>("/api/rules").then((d) => d.rules),
   backups: () => get<{ backups: { name: string; size: number }[] }>("/api/backups").then((d) => d.backups),

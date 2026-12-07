@@ -197,11 +197,14 @@ function paychecks(deposits: Deposit[]): HTMLElement | null {
     ...real.flatMap((d, i) => [i ? "; " : "", h("strong", {}, d.source), ` ${d.count} times, usually ${usd2(d.typical)}, last on ${day(d.last)}`]), ".");
 }
 
+/** Everyday spending that happens to repeat (the same lunch spot every month) isn't a bill. */
+const EVERYDAY = new Set(["Dining", "Coffee", "Groceries", "Gas", "Shopping", "Transport", "Travel", "Gifts", "Health"]);
+
 /** Charges that came back three or more months running but aren't a payment here yet. */
 function untracked(sp: Spending, recurring: Recurring[]): HTMLElement | null {
   const recent = recurring.flatMap((r) => r.charges);
   const known = (amount: number) => recent.some((c) => Math.abs(c.amount - amount) < 1);
-  const rows = sp.repeating.filter((x) => !x.in_budget && !known(x.typical));
+  const rows = sp.repeating.filter((x) => !x.in_budget && !known(x.typical) && !EVERYDAY.has(x.category ?? ""));
   if (!rows.length) return null;
   return section("Repeating charges you don't track",
     h("p", { class: "fn-muted fn-note" }, "These showed up at about the same amount in three or more of the last four months. Add the real bills; ignore the rest."),

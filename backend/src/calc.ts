@@ -195,7 +195,7 @@ export function overview() {
 
 // --- spending (from transactions) ---
 
-type Txn = { id: number; account_id: string; posted: string; amount: number; description: string; payee: string | null; category: string | null };
+type Txn = { id: number; account_id: string; posted: string; amount: number; description: string; payee: string | null; category: string | null; group_name?: string | null };
 const spendingSql = `category IS NULL OR category NOT IN (${NOT_SPENDING.map(() => "?").join(", ")})`;
 
 /** One name per merchant: the bank's payee if it gave one, else the description without card-reader prefixes and store numbers. */
@@ -222,13 +222,16 @@ export function scopeSql(scope: string): { sql: string; args: string[] } {
   return { sql: "1", args: [] };
 }
 
-export function spending(nMonths = 6, scope = "all", rent = true) {
+export function spending(nMonths = 6, scope = "all", bills = true, grouped = true) {
   const months = monthsBack(nMonths), first = months[0] + "-01";
   const sc = scopeSql(scope);
   const all = db().prepare(`SELECT * FROM transactions WHERE posted >= ? AND (${spendingSql}) ORDER BY posted`).all(first, ...NOT_SPENDING) as Txn[];
   const inScope = new Set((db().prepare(`SELECT id FROM transactions WHERE posted >= ? AND ${sc.sql}`).all(first, ...sc.args) as { id: number }[]).map((r) => r.id));
-  // Rent is a fixed bill (it's on the Recurring page); leaving it out shows what's left to choose about.
-  const rows = all.filter((t) => inScope.has(t.id) && (rent || t.category !== "Housing"));
+  // Charges behind the bills on the Recurring page (rent, annual fees, the gym) can be left out, to show what's left to
+  // choose about; so can groups (a trip).
+  const billIds = bills ? new Set<number>() : new Set((db().prepare("SELECT name, amount, category, frequency FROM recurring WHERE active=1").all() as Parameters<typeof recurringCharges>[0][])
+    .flatMap((r) => recurringCharges(r).map((c) => c.id)));
+  const rows = all.filter((t) => inScope.has(t.id) && (bills || (!billIds.has(t.id) && t.category !== "Housing")) && (grouped || !t.group_name));
   const by_month = months.map((m) => {
     const by: Record<string, number> = {};
     for (const t of rows) if (t.posted.startsWith(m)) by[t.category ?? "Uncategorized"] = (by[t.category ?? "Uncategorized"] ?? 0) - t.amount;
@@ -267,7 +270,7 @@ export function spending(nMonths = 6, scope = "all", rent = true) {
 
   const totals = db().prepare("SELECT COUNT(*) AS n, SUM(category IS NULL) AS uncategorized, MIN(posted) AS since, MAX(posted) AS latest FROM transactions").get() as any;
   const accounts = db().prepare("SELECT DISTINCT a.id, a.name, a.kind FROM accounts a JOIN transactions t ON t.account_id=a.id ORDER BY a.sort").all();
-  return { months, by_month, this_month, top_merchants, categories, year, scope, rent, accounts,
+  return { months, by_month, this_month, top_merchants, categories, year, scope, bills, grouped, accounts, groups: groups(),
     repeating: repeating(all, months), ...totals };
 }
 
@@ -281,7 +284,7 @@ const STOP = new Set(["loan", "bill", "bills", "payment", "monthly", "annual", "
  */
 export function recurringCharges(r: { name: string; amount: number | null; category: string | null; frequency: string }) {
   const since = new Date(Date.parse(today()) - 400 * DAY).toISOString().slice(0, 10);
-  const out = db().prepare(`SELECT t.posted, t.amount, t.description, t.payee, t.category, a.name AS account FROM transactions t JOIN accounts a ON a.id=t.account_id
+  const out = db().prepare(`SELECT t.id, t.posted, t.amount, t.description, t.payee, t.category, a.name AS account FROM transactions t JOIN accounts a ON a.id=t.account_id
     WHERE t.posted >= ? AND t.amount < 0 AND (t.category IS NULL OR t.category != 'Transfer') ORDER BY t.posted DESC`).all(since) as (Txn & { account: string })[];
   // Yearly bills are matched tightly (a 5% window catches any shop with a similar total); monthly ones drift a little.
   const often = ["weekly", "biweekly", "monthly"].includes(r.frequency);
@@ -302,7 +305,7 @@ export function recurringCharges(r: { name: string; amount: number | null; categ
     const exact = out.filter((t) => Math.abs(-t.amount - r.amount!) < 0.01);
     if (exact.length >= 3) best = exact;
   }
-  return best.slice(0, 13).map((t) => ({ posted: t.posted, amount: cents(-t.amount), account: t.account }));
+  return best.slice(0, 13).map((t) => ({ id: t.id, posted: t.posted, amount: cents(-t.amount), account: t.account }));
 }
 
 /** Paychecks and other money in, by source, over the last four months of cash accounts. */
@@ -315,6 +318,19 @@ export function deposits() {
   return [...by].map(([source, ts]) => ({
     source, count: ts.length, typical: median(ts.map((t) => t.amount)), last: ts[ts.length - 1].posted, total: cents(ts.reduce((s, t) => s + t.amount, 0)),
   })).filter((d) => d.count >= 2).sort((a, b) => b.total - a.total);
+}
+
+/** Every group of transactions (all time, every account): what it cost, when, and where the money went. */
+export function groups() {
+  const rows = db().prepare(`SELECT * FROM transactions WHERE group_name IS NOT NULL AND (${spendingSql}) ORDER BY posted`).all(...NOT_SPENDING) as Txn[];
+  const by = new Map<string, Txn[]>();
+  for (const t of rows) (by.get(t.group_name!) ?? by.set(t.group_name!, []).get(t.group_name!)!).push(t);
+  return [...by].map(([name, ts]) => {
+    const cats = new Map<string, number>();
+    for (const t of ts) cats.set(t.category ?? "Uncategorized", (cats.get(t.category ?? "Uncategorized") ?? 0) - t.amount);
+    return { name, count: ts.length, spent: cents(-ts.reduce((s, t) => s + t.amount, 0)), from: ts[0].posted, to: ts[ts.length - 1].posted,
+      top: [...cats].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([category, spent]) => ({ category, spent: cents(spent) })) };
+  }).sort((a, b) => b.to.localeCompare(a.to));
 }
 
 /** Charges from one merchant in at least 3 of the last 4 full months, at a steady amount. */

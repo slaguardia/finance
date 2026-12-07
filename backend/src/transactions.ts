@@ -11,7 +11,7 @@ export type NewTxn = {
 };
 
 /** The usual categories (others are allowed). The last two aren't spending. */
-export const CATEGORIES = ["Groceries", "Dining", "Gas", "Transport", "Travel", "Shopping", "Subscriptions", "Utilities", "Health", "Fitness",
+export const CATEGORIES = ["Groceries", "Dining", "Gas", "Car", "Transport", "Travel", "Shopping", "Subscriptions", "Utilities", "Health", "Fitness",
   "Entertainment", "Housing", "Bills", "Fees", "Gifts", "Other", "Transfer", "Income"];
 /** Categories that aren't spending. */
 export const NOT_SPENDING = ["Transfer", "Income"];

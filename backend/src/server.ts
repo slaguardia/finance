@@ -425,17 +425,19 @@ export function createApp() {
     else if (q.account_id) { where.push("t.account_id = ?"); args.push(q.account_id); }
     if (q.category) { where.push("t.category = ?"); args.push(q.category); }
     if (q.uncategorized === "1") where.push("t.category IS NULL");
+    if (q.group) { where.push("t.group_name = ?"); args.push(q.group); }
     if (q.q) { where.push("(t.description LIKE ? OR t.payee LIKE ? OR t.memo LIKE ?)"); args.push(...Array(3).fill(`%${q.q}%`)); }
     const limit = Math.min(Number(q.limit) || 200, 1000);
     const filter = `FROM transactions t JOIN accounts a ON a.id=t.account_id ${where.length ? "WHERE " + where.join(" AND ") : ""}`;
     const summary = db().prepare(`SELECT COUNT(*) AS count, COALESCE(-SUM(CASE WHEN t.amount < 0 THEN t.amount END), 0) AS out,
       COALESCE(SUM(CASE WHEN t.amount > 0 THEN t.amount END), 0) AS "in" ${filter}`).get(...args);
     const rows = db().prepare(`SELECT t.id, t.account_id, a.name AS account, t.posted, t.amount, t.description, t.payee, t.memo, t.mcc,
-        t.category, t.category_source, t.notes, t.document_id
+        t.category, t.category_source, t.group_name, t.notes, t.document_id
       FROM transactions t JOIN accounts a ON a.id=t.account_id ${where.length ? "WHERE " + where.join(" AND ") : ""}
       ORDER BY t.posted DESC, t.id DESC LIMIT ?`).all(...args, limit) as any[];
     const used = (db().prepare("SELECT DISTINCT category FROM transactions WHERE category IS NOT NULL").all() as { category: string }[]).map((r) => r.category);
-    res.json({ transactions: rows.map((t) => ({ ...t, merchant: merchantOf(t) })), summary, categories: [...new Set([...CATEGORIES, ...used])] });
+    const groups = (db().prepare("SELECT group_name FROM transactions WHERE group_name IS NOT NULL GROUP BY group_name ORDER BY MAX(posted) DESC").all() as { group_name: string }[]).map((r) => r.group_name);
+    res.json({ transactions: rows.map((t) => ({ ...t, merchant: merchantOf(t) })), summary, categories: [...new Set([...CATEGORIES, ...used])], groups });
   }));
   // Transactions read off a statement (a card the feed can't reach): [{posted, amount, description, payee?}], money out negative.
   app.post("/api/transactions", wrap((req, res) => {
@@ -470,8 +472,18 @@ export function createApp() {
     changed(req.body.category ? `Sorted ${n} transaction${n === 1 ? "" : "s"} as ${req.body.category}` : `Put ${n} transaction${n === 1 ? "" : "s"} back to automatic sorting`);
     res.json({ ok: true, updated: n });
   }));
+  // Put transactions in a group ("Portugal trip"), or take them out with an empty group.
+  app.post("/api/transactions/group", wrap((req, res) => {
+    const ids = (need(req.body.ids, "ids") as unknown[]).map(Number).filter(Number.isInteger);
+    if (!ids.length) throw new Bad("ids must list transaction ids");
+    if (!("group" in req.body)) throw new Bad("group is required (empty takes them out of their group)");
+    const g = req.body.group ? String(req.body.group).trim().slice(0, 60) : null;
+    const n = db().prepare(`UPDATE transactions SET group_name=? WHERE id IN (${ids.map(() => "?").join(", ")})`).run(g, ...ids).changes;
+    changed(g ? `Put ${n} transaction${n === 1 ? "" : "s"} in the group ${g}` : `Took ${n} transaction${n === 1 ? "" : "s"} out of their group`);
+    res.json({ ok: true, updated: n });
+  }));
   app.get("/api/spending", (req, res) => res.json(spending(Math.min(Math.max(Number(req.query.months) || 6, 2), 24),
-    String(req.query.scope ?? "all"), req.query.rent !== "0")));
+    String(req.query.scope ?? "all"), req.query.bills !== "0", req.query.groups !== "0")));
   app.get("/api/rules", (_req, res) => res.json({ rules: db().prepare("SELECT * FROM category_rules ORDER BY category, pattern").all() }));
   app.post("/api/rules", wrap((req, res) => {
     const pattern = String(need(req.body.pattern, "pattern")).trim(), category = String(need(req.body.category, "category")).trim().slice(0, 40);
