@@ -421,9 +421,15 @@ export function createApp() {
     const where: string[] = [], args: unknown[] = [];
     if (q.from) { where.push("t.posted >= ?"); args.push(q.from); }
     if (q.to) { where.push("t.posted <= ?"); args.push(q.to); }
-    if (q.account_id === "cards") where.push("a.kind = 'card'");
-    else if (q.account_id) { where.push("t.account_id = ?"); args.push(q.account_id); }
-    if (q.category) { where.push("t.category = ?"); args.push(q.category); }
+    // category and account_id can repeat (any of them); "__none" is uncategorized and "cards" is every card.
+    const many = (v: unknown) => (Array.isArray(v) ? v : v == null || v === "" ? [] : [v]).map(String);
+    const anyOf = (parts: string[]) => { if (parts.length) where.push(`(${parts.join(" OR ")})`); };
+    const accts = many(req.query.account_id), ids = accts.filter((a) => a !== "cards");
+    anyOf([...(accts.includes("cards") ? ["a.kind = 'card'"] : []), ...(ids.length ? [`t.account_id IN (${ids.map(() => "?").join(", ")})`] : [])]);
+    args.push(...ids);
+    const cats = many(req.query.category), named = cats.filter((c) => c !== "__none");
+    anyOf([...(named.length ? [`t.category IN (${named.map(() => "?").join(", ")})`] : []), ...(cats.includes("__none") ? ["t.category IS NULL"] : [])]);
+    args.push(...named);
     if (q.uncategorized === "1") where.push("t.category IS NULL");
     if (q.q) { where.push("(t.description LIKE ? OR t.payee LIKE ? OR t.memo LIKE ?)"); args.push(...Array(3).fill(`%${q.q}%`)); }
     const limit = Math.min(Number(q.limit) || 200, 1000);

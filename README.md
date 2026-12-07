@@ -59,16 +59,16 @@ over instead of duplicating them.
   set of month-end balances, and a history chart and table for each account,
   plus its latest breakdown (e.g. Roth vs pre-tax) when a statement gives one.
 - **Spending**, three pages:
-  - **Overview:** spending by month for all cards, one card or everything;
-    click a month to see its transactions.
+  - **Overview:** spending by month across every account; click a month to
+    see its transactions.
   - **Recurring:** income and recurring payments, all editable in place, with
     any payment missing an amount or due date highlighted, the last real charge
     found for each (one click to take its amount), paychecks the feed has seen,
     charges that repeat but aren't tracked yet, and a "Rent & utilities" grid
     that fills itself from card and bank charges; months paid by Venmo are
     reported by hand, with the receipt.
-  - **Transactions:** every transaction, filtered by text, category, account
-    and period; fix one category from its tag (search, or type a new name to
+  - **Transactions:** every transaction, filtered by text, categories,
+    accounts (pick several of each) and period; fix one category from its tag (search, or type a new name to
     make your own category, like a trip), or tick several and sort them
     together; plus the sorting rules.
 - **Debt:** each loan's balance, rate and status, the payoff chart, and the

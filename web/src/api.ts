@@ -81,7 +81,7 @@ export const api = {
   backlog: () => get<{ backlog: BacklogItem[] }>("/api/backlog").then((d) => d.backlog),
   feed: () => get<Feed>("/api/feed"),
   spending: (months = 6, scope = "all") => get<Spending>(`/api/spending?${new URLSearchParams({ months: String(months), scope })}`),
-  transactions: (q: Record<string, string> = {}) =>
+  transactions: (q: Record<string, string> | URLSearchParams = {}) =>
     get<{ transactions: Txn[]; categories: string[]; summary: { count: number; out: number; in: number } }>(`/api/transactions?${new URLSearchParams(q)}`),
   deposits: () => get<{ deposits: Deposit[] }>("/api/income/deposits").then((d) => d.deposits),
   rules: () => get<{ rules: Rule[] }>("/api/rules").then((d) => d.rules),

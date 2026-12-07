@@ -5,24 +5,28 @@ import { button, table } from "@brainbot/web-toolkit/components";
 import { api, send, type Txn } from "../api";
 import { day, h, month, todayIso, usd0, usd2 } from "../fmt";
 import { spendTabs } from "./spending";
-import { categoryPicker } from "../picker";
+import { categoryTag, filterSelect, type Item } from "../dropdown";
+import { catColor } from "../cats";
 
-const PERIODS = [["30d", "Last 30 days"], ["month", "This month"], ["last", "Last month"], ["90d", "Last 90 days"], ["12m", "Last 12 months"], ["all", "All time"]] as const;
-const NONE = "__none"; // the "Uncategorized" choice in the category filter
+const PERIODS: Item[] = [["30d", "Last 30 days"], ["month", "This month"], ["last", "Last month"], ["90d", "Last 90 days"], ["12m", "Last 12 months"], ["all", "All time"]]
+  .map(([value, label]) => ({ value, label }));
+const NONE = "__none"; // "Uncategorized" in the category filter
 
-type Filter = { q: string; category: string; account: string; period: string };
+type Filter = { q: string; category: string[]; account: string[]; period: string };
 /** Kept across re-renders (every save re-mounts the page), so a relabel doesn't reset what you were looking at. */
-const START: Filter = { q: "", category: "", account: "", period: "90d" };
+const START: Filter = { q: "", category: [], account: [], period: "90d" };
 let filter: Filter = { ...START };
 let shown = 50;
 
-/** Another page (the Overview's category list) can hand over filters to open with. */
+/** Another page (a month clicked on the Overview chart) can hand over filters to open with. */
 function takeHandoff() {
   try {
     const raw = sessionStorage.getItem("fn-txn-filter");
     if (!raw) return;
     sessionStorage.removeItem("fn-txn-filter");
-    filter = { ...START, ...JSON.parse(raw) };
+    const f = JSON.parse(raw);
+    const arr = (v: unknown) => (Array.isArray(v) ? v : v ? [v] : []).map(String);
+    filter = { ...START, ...f, category: arr(f.category), account: arr(f.account) };
     shown = 50;
   } catch { /* open with the last filters */ }
 }
@@ -43,27 +47,38 @@ function range(period: string): { from?: string; to?: string } {
   }
 }
 
+/** The query for the current filters; categories and accounts repeat for each one picked. */
+function query(): URLSearchParams {
+  const p = new URLSearchParams({ limit: String(shown + 1) });
+  for (const [k, v] of Object.entries(range(filter.period))) if (v) p.set(k, v);
+  if (filter.q) p.set("q", filter.q);
+  for (const c of filter.category) p.append("category", c);
+  for (const a of filter.account) p.append("account_id", a);
+  return p;
+}
+
 export const TransactionsView = (): View => ({
   async mount(el) {
     takeHandoff();
-    const [accounts, rules, { categories }] = await Promise.all([api.accounts(), api.rules(), api.transactions({ limit: "1" })]);
+    // One round trip: the list itself brings the category names.
+    const [accounts, rules, first] = await Promise.all([api.accounts(), api.rules(), api.transactions(query())]);
+    const categories = first.categories;
     const money = accounts.filter((a) => (a.kind === "cash" || a.kind === "card") && !a.closed);
     const list = h("div", {});
-    const opt = (value: string, label: string, on: string) => h("option", { value, ...(value === on ? { selected: "" } : {}) }, label);
+    const reload = () => { shown = 50; api.transactions(query()).then((d) => draw(list, d, categories)); };
 
-    const q = h("input", { class: "fn-input", type: "search", placeholder: "Search merchant or description", "aria-label": "Search", value: filter.q });
-    const cat = h("select", { class: "fn-input", "aria-label": "Category" },
-      opt("", "All categories", filter.category), opt(NONE, "Uncategorized", filter.category), ...categories.map((c) => opt(c, c, filter.category)));
-    const acct = h("select", { class: "fn-input", "aria-label": "Account" },
-      opt("", "All accounts", filter.account), opt("cards", "All cards", filter.account), ...money.map((a) => opt(a.id, a.name, filter.account)));
-    const periods: (readonly [string, string])[] = [...PERIODS, ...(/^\d{4}-\d{2}$/.test(filter.period) ? [[filter.period, month(filter.period)] as [string, string]] : [])];
-    const per = h("select", { class: "fn-input", "aria-label": "Period" }, ...periods.map(([v, l]) => opt(v, l, filter.period)));
-
-    const load = () => renderList(list, categories);
-    const reset = () => { filter = { q: q.value.trim(), category: cat.value, account: acct.value, period: per.value }; shown = 50; load(); };
+    const q = h("input", { class: "fn-input", type: "search", placeholder: "Search merchant or description", "aria-label": "Search", value: filter.q }) as HTMLInputElement;
     let timer = 0;
-    q.addEventListener("input", () => { clearTimeout(timer); timer = window.setTimeout(reset, 250); });
-    for (const s of [cat, acct, per]) s.addEventListener("change", reset);
+    q.addEventListener("input", () => { clearTimeout(timer); timer = window.setTimeout(() => { filter.q = q.value.trim(); reload(); }, 250); });
+    const cat = filterSelect({ items: [{ value: NONE, label: "Uncategorized", color: "var(--maybe)" }, ...categories.map((c) => ({ value: c, label: c, color: catColor(c) }))],
+      selected: filter.category, multi: true, search: true, all: "All categories", noun: "categories", aria: "Categories",
+      change: (v) => { filter.category = v; reload(); } });
+    const acct = filterSelect({ items: [{ value: "cards", label: "All cards" }, ...money.map((a) => ({ value: a.id, label: a.name }))],
+      selected: filter.account, multi: true, all: "All accounts", noun: "accounts", aria: "Accounts",
+      change: (v) => { filter.account = v; reload(); } });
+    const periods = /^\d{4}-\d{2}$/.test(filter.period) ? [...PERIODS, { value: filter.period, label: month(filter.period) }] : PERIODS;
+    const per = filterSelect({ items: periods, selected: [filter.period], all: "All time", noun: "", aria: "Period",
+      change: ([v]) => { filter.period = v ?? "all"; reload(); } });
 
     el.replaceChildren(
       pageHead("Transactions", "Every cash and card transaction. Fix a category by clicking it, or tick several to sort them together. Type a new name in the list to make your own category, like a trip."),
@@ -71,28 +86,22 @@ export const TransactionsView = (): View => ({
       h("section", { class: "fn-card fn-txns" }, h("div", { class: "fn-txn-filters" }, q, cat, acct, per), list),
       rulesCard(rules, categories),
     );
-    await load();
+    draw(list, first, categories);
   },
 });
 
-async function renderList(list: HTMLElement, categories: string[]) {
-  const f: Record<string, string> = { limit: String(shown + 1), ...range(filter.period) as Record<string, string> };
-  if (filter.q) f.q = filter.q;
-  if (filter.category === NONE) f.uncategorized = "1"; else if (filter.category) f.category = filter.category;
-  if (filter.account) f.account_id = filter.account;
-  const { transactions: rows, summary } = await api.transactions(f);
+function draw(list: HTMLElement, data: Awaited<ReturnType<typeof api.transactions>>, categories: string[]) {
+  const { transactions: rows, summary } = data;
   const page = rows.slice(0, shown);
   const picked = new Set<number>();
 
   const count = h("strong", {});
-  const sortAs = categoryPicker({ current: null, categories, label: "Sort as…", aria: "Sort the selected transactions",
+  const sortAs = categoryTag({ current: null, categories, color: catColor, label: "Sort as…", aria: "Sort the selected transactions",
     pick: (c) => send("POST", "/api/transactions/categorize", { ids: [...picked], category: c ?? "" }) });
-  const bar = h("div", { class: "fn-bulk", role: "region", "aria-label": "Change selected transactions", hidden: "" },
-    h("div", { class: "fn-bulk-row" }, count, sortAs, button({ label: "Clear", onClick: () => { picked.clear(); boxes.forEach((b) => (b.checked = false)); sync(); } })));
-
-
   const boxes: HTMLInputElement[] = [];
   const all = h("input", { type: "checkbox", class: "fn-check", "aria-label": "Select all shown" }) as HTMLInputElement;
+  const bar = h("div", { class: "fn-bulk", role: "region", "aria-label": "Change selected transactions", hidden: "" },
+    h("div", { class: "fn-bulk-row" }, count, sortAs, button({ label: "Clear", onClick: () => { picked.clear(); boxes.forEach((b) => (b.checked = false)); sync(); } })));
   const sync = () => {
     bar.hidden = !picked.size;
     count.textContent = `${picked.size} selected`;
@@ -120,7 +129,8 @@ async function renderList(list: HTMLElement, categories: string[]) {
   const line = h("p", { class: "fn-muted fn-note fn-txn-sum" }, n
     ? `${n.toLocaleString()} transaction${n === 1 ? "" : "s"}: ${usd0(summary.out)} out, ${usd0(summary.in)} in.`
     : "");
-  const more = rows.length > shown ? h("div", { class: "fn-more" }, button({ label: `Show more (${(n - shown).toLocaleString()} left)`, onClick: () => { shown += 200; renderList(list, categories); } })) : null;
+  const more = rows.length > shown ? h("div", { class: "fn-more" }, button({ label: `Show more (${(n - shown).toLocaleString()} left)`,
+    onClick: () => { shown += 200; api.transactions(query()).then((d) => draw(list, d, categories)); } })) : null;
   list.replaceChildren(line, bar, page.length ? tbl : muted("No transactions match."), ...(more ? [more] : []));
   sync();
 }
@@ -130,21 +140,27 @@ function txnRow(t: Txn, categories: string[]): (string | Node)[] {
     h("span", { class: "fn-nowrap" }, day(t.posted)),
     h("div", { class: "fn-desc" }, h("strong", {}, t.merchant), t.merchant !== t.description ? h("small", { class: "fn-muted" }, t.description) : null),
     t.account,
-    categoryPicker({ current: t.category, categories, aria: `Category for ${t.merchant}, ${day(t.posted)}`,
+    categoryTag({ current: t.category, categories, color: catColor, aria: `Category for ${t.merchant}, ${day(t.posted)}`,
       pick: (c) => send("PATCH", `/api/transactions/${t.id}`, { category: c }) }),
     t.amount > 0 ? h("span", { class: "fn-up" }, `+${usd2(t.amount)}`) : usd2(t.amount),
   ];
 }
 
 function rulesCard(rules: { id: number; pattern: string; category: string }[], categories: string[]): HTMLElement {
-  const pattern = h("input", { class: "fn-input", placeholder: "Text to match, e.g. UBER EATS", "aria-label": "Pattern" });
-  const cat = h("select", { class: "fn-input", "aria-label": "Category" }, ...categories.map((c) => h("option", { value: c }, c)));
-  const add = button({ label: "Add rule", onClick: () => send("POST", "/api/rules", { pattern: pattern.value, category: cat.value }).catch((e) => alert(e.message)) });
+  const pattern = h("input", { class: "fn-input", placeholder: "Text to match, e.g. UBER EATS", "aria-label": "Pattern" }) as HTMLInputElement;
+  let category = "";
+  const cat = filterSelect({ items: categories.map((c) => ({ value: c, label: c, color: catColor(c) })), selected: [], search: true,
+    all: "Choose a category", noun: "", aria: "Category for the rule", change: ([v]) => { category = v ?? ""; } });
+  const add = button({ label: "Add rule", onClick: () => {
+    if (!pattern.value.trim() || !category) return alert("Enter the text to match and choose a category.");
+    send("POST", "/api/rules", { pattern: pattern.value, category }).catch((e) => alert(e.message));
+  } });
   return section("Sorting rules",
     h("p", { class: "fn-muted fn-note" }, "Anything whose merchant or description contains the text gets the category, past and future. A category you pick by hand on one transaction always wins."),
     rules.length ? table({
       columns: ["Contains", "Category", ""],
-      rows: rules.map((r) => [r.pattern, r.category, removeBtn(`the rule "${r.pattern}"`, () => send("DELETE", `/api/rules/${r.id}`))]),
+      rows: rules.map((r) => [r.pattern, h("span", { class: "fn-tag fn-tag-static", style: `--c:${catColor(r.category)}` }, r.category),
+        removeBtn(`the rule "${r.pattern}"`, () => send("DELETE", `/api/rules/${r.id}`))]),
     }) : muted("No rules yet. Claude adds them as it sorts your transactions."),
-    h("div", { class: "fn-txn-filters" }, pattern, cat, add));
+    h("div", { class: "fn-txn-filters fn-rules-add" }, pattern, cat, add));
 }
