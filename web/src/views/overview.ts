@@ -40,7 +40,7 @@ export const OverviewView = (): View => ({
           trend: nw?.change != null ? (nw.change >= 0 ? "up" : "down") : undefined }),
         tile({ label: "Debt left", value: debt ? usd0(debt.value) : "—", icon: icon("down"), tone: "no",
           sub: debt ? (lenderMoves.map(([k, d, existed]) => (existed ? `${k} ${signed(d)}` : `${k} added`)).join(" · ") || `as of ${day(debt.as_of)}`) : undefined }),
-        tile({ label: "Take-home a month", value: usd0(b.take_home), icon: icon("wallet"), tone: "link", sub: h("a", { href: "#budget" }, "Edit income") }),
+        tile({ label: "Take-home a month", value: usd0(b.take_home), icon: icon("wallet"), tone: "link", sub: h("a", { href: "#recurring" }, "Edit income") }),
         tile({ label: "Left after bills", value: usd0(b.left_over), icon: icon("piggy"), tone: "yes", sub: "every month", trend: b.left_over >= 0 ? "up" : "down" }),
       ),
       section("Where your take-home goes",

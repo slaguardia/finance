@@ -12,7 +12,10 @@ export type Frequency = "weekly" | "biweekly" | "monthly" | "quarterly" | "semia
 export type Recurring = {
   id: number; name: string; frequency: Frequency; amount: number | null; due_day: number | null;
   due_month: number | null; start_date: string | null; category: string | null; active: number; notes: string | null; monthly: number; missing: string[];
+  /** The real charges found for it, newest first (last ~13 months). */
+  charges: { posted: string; amount: number; account: string }[];
 };
+export type Deposit = { source: string; count: number; typical: number; last: string; total: number };
 export type Income = { id: number; label: string; amount: number; per: "week" | "month" | "year" };
 export type Doc = {
   id: number; added_at: string; doc_date: string | null; type: string | null; issuer: string | null; description: string | null;
@@ -39,6 +42,9 @@ export type Spending = {
   this_month: { category: string; spent: number; typical: number | null }[];
   top_merchants: { merchant: string; spent: number; count: number; category: string | null }[];
   repeating: { merchant: string; typical: number; months: number; last: string; category: string | null; in_budget: boolean }[];
+  /** The last twelve full months by category, biggest first. */
+  categories: { category: string; spent: number; monthly: number; share: number; top: { merchant: string; spent: number }[] }[];
+  year: string[]; scope: string; rent: boolean; accounts: { id: string; name: string; kind: string }[];
   n: number; uncategorized: number | null; since: string | null; latest: string | null;
 };
 export type Rule = { id: number; pattern: string; category: string };
@@ -74,8 +80,10 @@ export const api = {
   keys: () => get<{ keys: AccessKey[] }>("/api/keys").then((d) => d.keys),
   backlog: () => get<{ backlog: BacklogItem[] }>("/api/backlog").then((d) => d.backlog),
   feed: () => get<Feed>("/api/feed"),
-  spending: (months = 6) => get<Spending>(`/api/spending?months=${months}`),
-  transactions: (q: Record<string, string> = {}) => get<{ transactions: Txn[]; categories: string[] }>(`/api/transactions?${new URLSearchParams(q)}`),
+  spending: (months = 6, scope = "all", rent = true) => get<Spending>(`/api/spending?${new URLSearchParams({ months: String(months), scope, rent: rent ? "1" : "0" })}`),
+  transactions: (q: Record<string, string> = {}) =>
+    get<{ transactions: Txn[]; categories: string[]; summary: { count: number; out: number; in: number } }>(`/api/transactions?${new URLSearchParams(q)}`),
+  deposits: () => get<{ deposits: Deposit[] }>("/api/income/deposits").then((d) => d.deposits),
   rules: () => get<{ rules: Rule[] }>("/api/rules").then((d) => d.rules),
   backups: () => get<{ backups: { name: string; size: number }[] }>("/api/backups").then((d) => d.backups),
   setBalance: (b: { account_id: string; as_of: string; balance: number; rate?: number | null }) => send("PUT", "/api/balances", b),

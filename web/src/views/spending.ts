@@ -1,57 +1,119 @@
+// Spending → Overview: where the money goes, for every card, one card or everything, with rent in or out.
 import type { View } from "@brainbot/web-toolkit/shell";
 import { icon } from "../icons";
-import { withSectionMap, editable, legend, stackedBars, muted, pageHead, removeBtn, section, tile, tiles, dollars } from "@brainbot/web-toolkit/soft";
-import { button, table } from "@brainbot/web-toolkit/components";
-import { api, send, type Feed, type Spending, type Txn } from "../api";
-import { day, h, month, shortMonth, signed, usd0, usd2 } from "../fmt";
+import { legend, stackedBars, muted, pageHead, pageTabs, section, tile, tiles, dollars, SERIES } from "@brainbot/web-toolkit/soft";
+import { table } from "@brainbot/web-toolkit/components";
+import { api, type Feed, type Spending } from "../api";
+import { h, month, shortMonth, signed, usd0 } from "../fmt";
 
-/** Charts show the biggest categories; the rest fold into "Everything else". */
-const TOP = 6;
+const TABS = [["#spending", "Overview"], ["#recurring", "Recurring"], ["#transactions", "Transactions"]] as const;
+export const spendTabs = (on: string) => pageTabs("Spending pages", TABS, on);
+
+/** Charts show the five biggest categories; the rest (and anything not sorted yet) fold into "Everything else". */
+const TOP = 5;
+const REST = "Everything else";
+
+const store = {
+  get: (k: string, d: string) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } },
+  set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private mode: the choice just isn't kept */ } },
+};
+
+/** Open the Transactions page with these filters (it reads them once). */
+export function showTransactions(f: { category?: string; account?: string; period?: string; q?: string }) {
+  try { sessionStorage.setItem("fn-txn-filter", JSON.stringify(f)); } catch { /* the page opens unfiltered */ }
+  location.hash = "#transactions";
+}
 
 export const SpendingView = (): View => ({
   async mount(el) {
-    const [sp, feed, { categories }, rules] = await Promise.all([api.spending(6), api.feed(), api.transactions({ limit: "1" }), api.rules()]);
-    if (!sp.n) {
-      el.replaceChildren(pageHead("Spending", "Where your money goes, from every cash and card account."), empty(feed));
-      return;
-    }
-    const now = sp.by_month[sp.by_month.length - 1];
-    const before = sp.by_month.slice(-4, -1);
-    const typical = before.length ? before.reduce((s, m) => s + m.total, 0) / before.length : null;
-    el.replaceChildren(
-      pageHead("Spending", "Everything that left your cash and card accounts, less refunds. Card payments and transfers between your own accounts don't count, and neither does income."),
-      tiles(
-        tile({ label: `Spent in ${month(now.month)}`, value: usd0(now.total), icon: icon("receipt"), tone: "accent",
-          sub: typical == null ? "so far" : `so far · usually ${usd0(typical)} a month` }),
-        tile({ label: "Uncategorized", value: String(sp.uncategorized ?? 0), icon: icon("list"), tone: sp.uncategorized ? "maybe" : "yes",
-          sub: sp.uncategorized ? "Claude sorts these at your next check-in" : "Every transaction has a category" }),
-        tile({ label: "Bank feed", value: feed.connected ? (feed.last_error ? "Needs you" : "On") : "Off", icon: icon("bolt"), tone: !feed.connected || feed.last_error ? "maybe" : "yes",
-          sub: feed.connected ? (feed.last_error ?? `Synced ${day(feed.last_sync_at)}`) : "Connect it on Accounts → Linked banks" }),
-      ),
-      ...withSectionMap([
+    const render = async () => {
+      const scope = store.get("fn-spend-scope", "cards"), rent = store.get("fn-spend-rent", "0") === "1";
+      const [sp, feed] = await Promise.all([api.spending(13, scope, rent), api.feed()]);
+      if (!sp.n) return el.replaceChildren(pageHead("Spending", "Where your money goes, from every cash and card account."), spendTabs("#spending"), empty(feed));
+      const full = sp.by_month.slice(0, -1), now = sp.by_month[sp.by_month.length - 1], last = full[full.length - 1];
+      const avg = full.length ? full.reduce((s, m) => s + m.total, 0) / full.length : 0;
+      const usual = full.slice(-3).reduce((s, m) => s + m.total, 0) / Math.max(full.slice(-3).length, 1);
+      const keys = chartKeys(sp);
+      el.replaceChildren(
+        pageHead("Spending", "Where your money goes, less refunds. Card payments, moves between your own accounts and income don't count."),
+        spendTabs("#spending"),
+        controls(sp, scope, rent, render),
+        tiles(
+          tile({ label: `${month(now.month)} so far`, value: usd0(now.total), icon: icon("receipt"), tone: "accent", sub: `usually ${usd0(usual)} a month` }),
+          tile({ label: month(last.month), value: usd0(last.total), icon: icon("calendar"), tone: last.total > avg * 1.15 ? "maybe" : "link",
+            sub: `${signed(last.total - avg)} vs your average` }),
+          tile({ label: "Average month", value: usd0(avg), icon: icon("coins"), tone: "yes", sub: `over the last ${full.length} months` }),
+        ),
+        ledger(sp, keys, scope),
+        byMonth(sp, keys),
         thisMonth(sp),
-        byMonth(sp),
-        repeating(sp),
         topMerchants(sp),
-        transactions(categories),
-        rulesCard(rules, categories),
-      ], "Spending sections"),
-    );
+      );
+    };
+    await render();
   },
 });
 
-function empty(feed: Feed): HTMLElement {
-  return section("No transactions yet",
-    h("p", { class: "fn-muted" }, feed.connected
-      ? "The bank feed is connected. Match its accounts on the Linked banks page and the next sync brings in their transactions."
-      : "Link your banks and every cash and card transaction shows up here, sorted by category."),
-    h("a", { class: "tk-btn", href: "#accounts/banks" }, "Open linked banks"));
+/** Which accounts (every card, one card, or everything) and whether rent counts. */
+function controls(sp: Spending, scope: string, rent: boolean, render: () => Promise<unknown>): HTMLElement {
+  const cards = sp.accounts.filter((a) => a.kind === "card");
+  const opts = [{ id: "cards", name: "All cards" }, ...cards, { id: "all", name: "Everything" }];
+  const seg = h("div", { class: "fn-seg", role: "group", "aria-label": "Accounts to include" }, ...opts.map((o) => {
+    const b = h("button", { type: "button", class: `fn-seg-btn${o.id === scope ? " fn-seg-on" : ""}`, "aria-pressed": String(o.id === scope) }, o.name);
+    b.addEventListener("click", () => { store.set("fn-spend-scope", o.id); render(); });
+    return b;
+  }));
+  const r = h("button", { type: "button", class: `fn-seg-btn fn-toggle${rent ? " fn-seg-on" : ""}`, "aria-pressed": String(rent) }, icon(rent ? "check" : "plus", 14), "Rent");
+  r.addEventListener("click", () => { store.set("fn-spend-rent", rent ? "0" : "1"); render(); });
+  return h("div", { class: "fn-controls fn-spend-controls" }, seg, h("div", { class: "fn-seg" }, r),
+    h("small", { class: "fn-muted" }, rent ? "Rent is included." : "Rent is left out; it's on the Recurring page."));
+}
+
+/** The five biggest categories over the year get the chart colors; everything else shares the neutral one. */
+function chartKeys(sp: Spending): string[] {
+  const named = sp.categories.map((c) => c.category).filter((c) => c !== "Other" && c !== "Uncategorized");
+  return sp.categories.length > TOP ? [...named.slice(0, TOP), REST] : named;
+}
+const colorOf = (keys: string[], k: string) => SERIES[(keys.includes(k) ? keys.indexOf(k) : keys.indexOf(REST)) % SERIES.length];
+
+/** Where it goes over the last twelve months: one row per category, its share as a bar, its biggest merchants. */
+function ledger(sp: Spending, keys: string[], scope: string): HTMLElement {
+  const rows = sp.categories.filter((c) => c.category !== "Uncategorized");
+  const loose = sp.categories.find((c) => c.category === "Uncategorized");
+  const max = Math.max(...rows.map((c) => c.spent), 1);
+  const period = `${shortMonth(sp.year[0])} – ${shortMonth(sp.year[sp.year.length - 1])}`;
+  return section("Where it goes",
+    h("p", { class: "fn-muted fn-note" }, `The last 12 full months (${period}), biggest first. Click a category to see its transactions.`),
+    h("ol", { class: "fn-ledger" }, ...rows.map((c) => {
+      const b = h("button", { type: "button", class: "fn-ledger-row", style: `--c:${colorOf(keys, c.category)};--w:${(c.spent / max) * 100}%` },
+        h("span", { class: "fn-ledger-name" }, h("span", { class: "fn-dot", "aria-hidden": "true" }), h("strong", {}, c.category),
+          h("small", {}, c.top.map((m) => m.merchant).join(", "))),
+        h("span", { class: "fn-ledger-bar", "aria-hidden": "true" }, h("i")),
+        h("span", { class: "fn-ledger-num fn-num" }, h("strong", {}, `${usd0(c.monthly)}/mo`), h("small", {}, `${usd0(c.spent)} a year, ${Math.round(c.share * 100)}%`)));
+      b.addEventListener("click", () => showTransactions({ category: c.category, account: scope === "all" ? "" : scope, period: "12m" }));
+      return h("li", {}, b);
+    })),
+    loose ? h("p", { class: "fn-muted fn-note fn-ledger-foot" }, `${usd0(loose.spent)} isn't sorted yet and isn't in the list. `,
+      Object.assign(h("button", { type: "button", class: "fn-linkbtn" }, "Sort it"), { onclick: () => showTransactions({ category: "__none", account: scope === "all" ? "" : scope, period: "12m" }) })) : null);
+}
+
+function byMonth(sp: Spending, keys: string[]): HTMLElement {
+  const groups = sp.by_month.map((m) => {
+    const parts: Record<string, number> = {};
+    for (const [k, v] of Object.entries(m.by)) {
+      const key = keys.includes(k) ? k : REST;
+      if (v > 0) parts[key] = (parts[key] ?? 0) + v;
+    }
+    return { label: shortMonth(m.month), title: month(m.month), parts };
+  });
+  return section("By month", h("p", { class: "fn-muted fn-note" }, "The last bar is this month so far."),
+    stackedBars(groups, keys, { format: dollars, lowerIsBetter: true }), legend(keys));
 }
 
 function thisMonth(sp: Spending): HTMLElement {
-  const rows = sp.this_month.filter((c) => c.spent || c.typical);
-  return section(`${month(sp.months[sp.months.length - 1])} by category`,
-    h("p", { class: "fn-muted fn-note" }, "So far this month, against the average of the three months before it."),
+  const rows = sp.this_month.filter((c) => (c.spent || c.typical) && c.category !== "Uncategorized");
+  return section(`${month(sp.months[sp.months.length - 1])} so far`,
+    h("p", { class: "fn-muted fn-note" }, "Each category against the average of the three months before."),
     table({
       columns: ["Category", "So far", "Usually", ""],
       rows: rows.map((c) => {
@@ -62,92 +124,17 @@ function thisMonth(sp: Spending): HTMLElement {
     }));
 }
 
-function byMonth(sp: Spending): HTMLElement {
-  const totals = new Map<string, number>();
-  for (const m of sp.by_month) for (const [k, v] of Object.entries(m.by)) totals.set(k, (totals.get(k) ?? 0) + v);
-  const ranked = [...totals.entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([k]) => k);
-  const keys = ranked.length > TOP + 1 ? [...ranked.slice(0, TOP), "Everything else"] : ranked;
-  const groups = sp.by_month.map((m) => {
-    const parts: Record<string, number> = {};
-    for (const [k, v] of Object.entries(m.by)) {
-      const key = keys.includes(k) ? k : "Everything else";
-      if (v > 0) parts[key] = (parts[key] ?? 0) + v;
-    }
-    return { label: shortMonth(m.month), title: month(m.month), parts };
-  });
-  return section("By month", stackedBars(groups, keys, { format: dollars, lowerIsBetter: true }), legend(keys));
-}
-
-function repeating(sp: Spending): HTMLElement {
-  const missing = sp.repeating.filter((r) => !r.in_budget).length;
-  return section("Repeating charges",
-    h("p", { class: "fn-muted fn-note" }, missing
-      ? `Charged at a steady amount in at least 3 of the last 4 months. ${missing} ${missing === 1 ? "isn't" : "aren't"} in your Budget yet: forgotten subscriptions show up here.`
-      : "Charged at a steady amount in at least 3 of the last 4 months."),
-    sp.repeating.length ? table({
-      columns: ["Merchant", "Usually", "Months", "Last", ""],
-      rows: sp.repeating.map((r) => [r.merchant, usd2(r.typical), `${r.months} of 4`, h("span", { class: "fn-nowrap" }, day(r.last)),
-        r.in_budget ? h("span", { class: "fn-pill fn-pill-yes fn-pill-sm" }, "In budget") : h("span", { class: "fn-pill fn-pill-maybe fn-pill-sm" }, "Not in budget")]),
-    }) : muted("Nothing repeats yet. This needs a few months of transactions."));
-}
-
 function topMerchants(sp: Spending): HTMLElement {
   return section("Top merchants, last 90 days", sp.top_merchants.length ? table({
     columns: ["Merchant", "Category", "Times", "Spent"],
-    rows: sp.top_merchants.map((m) => [m.merchant, m.category ?? muted("Uncategorized"), String(m.count), usd0(m.spent)]),
-  }) : muted("No spending in the last 90 days. The bank feed fills this in as transactions arrive."));
+    rows: sp.top_merchants.map((m) => [m.merchant, m.category ?? muted("Not sorted"), String(m.count), usd0(m.spent)]),
+  }) : muted("No spending in the last 90 days."));
 }
 
-/** A searchable list; filters refetch just this card. */
-function transactions(categories: string[]): HTMLElement {
-  const q = h("input", { class: "fn-input", type: "search", placeholder: "Search merchant or description", "aria-label": "Search" });
-  const cat = h("select", { class: "fn-input", "aria-label": "Category" },
-    h("option", { value: "" }, "All categories"), h("option", { value: "__none" }, "Uncategorized"),
-    ...categories.map((c) => h("option", { value: c }, c)));
-  const body = h("div", {});
-  let shown = 50;
-  const load = async () => {
-    const f: Record<string, string> = { limit: String(shown + 1) };
-    if (q.value.trim()) f.q = q.value.trim();
-    if (cat.value === "__none") f.uncategorized = "1"; else if (cat.value) f.category = cat.value;
-    const { transactions: rows } = await api.transactions(f);
-    const more = rows.length > shown ? button({ label: "Show more", onClick: () => { shown += 200; load(); } }) : null;
-    body.replaceChildren(rows.length ? table({
-      columns: ["Date", "Merchant", "Account", "Category", "Amount"],
-      rows: rows.slice(0, shown).map((t) => txnRow(t, categories)),
-    }) : muted("No transactions match."), ...(more ? [h("div", { class: "fn-more" }, more)] : []));
-  };
-  let timer = 0;
-  const reset = () => { shown = 50; load(); };
-  q.addEventListener("input", () => { clearTimeout(timer); timer = window.setTimeout(reset, 250); });
-  cat.addEventListener("change", reset);
-  load();
-  const card = section("Transactions", h("div", { class: "fn-txn-filters" }, q, cat), body);
-  card.classList.add("fn-txns");
-  return card;
-}
-
-function txnRow(t: Txn, categories: string[]): (string | Node)[] {
-  const options = [{ value: "", label: "Uncategorized (automatic)" }, ...[...new Set([...categories, ...(t.category ? [t.category] : [])])].map((c) => ({ value: c, label: c }))];
-  return [
-    h("span", { class: "fn-nowrap" }, day(t.posted)),
-    h("div", { class: "fn-desc" }, h("strong", {}, t.merchant), t.merchant !== t.description ? h("small", { class: "fn-muted" }, t.description) : null),
-    t.account,
-    editable({ value: t.category ?? "", display: t.category ?? "Uncategorized", type: "select", options, missing: !t.category,
-      save: (v) => send("PATCH", `/api/transactions/${t.id}`, { category: v || null }) }),
-    t.amount > 0 ? h("span", { class: "fn-up" }, `+${usd2(t.amount)}`) : usd2(t.amount),
-  ];
-}
-
-function rulesCard(rules: { id: number; pattern: string; category: string }[], categories: string[]): HTMLElement {
-  const pattern = h("input", { class: "fn-input", placeholder: "Text to match, e.g. UBER EATS", "aria-label": "Pattern" });
-  const cat = h("select", { class: "fn-input", "aria-label": "Category" }, ...categories.map((c) => h("option", { value: c }, c)));
-  const add = button({ label: "Add rule", onClick: () => send("POST", "/api/rules", { pattern: pattern.value, category: cat.value }).catch((e) => alert(e.message)) });
-  return section("Sorting rules",
-    h("p", { class: "fn-muted fn-note" }, "Anything whose merchant or description contains the text gets the category, past and future. A category you pick by hand on one transaction always wins."),
-    rules.length ? table({
-      columns: ["Contains", "Category", ""],
-      rows: rules.map((r) => [r.pattern, r.category, removeBtn(`the rule "${r.pattern}"`, () => send("DELETE", `/api/rules/${r.id}`))]),
-    }) : muted("No rules yet. Claude adds them as it sorts your transactions."),
-    h("div", { class: "fn-txn-filters" }, pattern, cat, add));
+function empty(feed: Feed): HTMLElement {
+  return section("No transactions yet",
+    h("p", { class: "fn-muted" }, feed.connected
+      ? "The bank feed is connected. Match its accounts on the Linked banks page and the next sync brings in their transactions."
+      : "Link your banks and every cash and card transaction shows up here, sorted by category."),
+    h("a", { class: "tk-btn", href: "#accounts/banks" }, "Open linked banks"));
 }

@@ -7,10 +7,11 @@ import { softApp } from "@brainbot/web-toolkit/soft";
 import { registerSW } from "@brainbot/web-toolkit/pwa";
 import { OverviewView } from "./views/overview";
 import { AccountsView, AccountView, BanksView, ManualView } from "./views/accounts";
-import { BudgetView } from "./views/budget";
+import { RecurringView } from "./views/recurring";
 import { DebtView } from "./views/debt";
 import { DocumentsView } from "./views/documents";
 import { SpendingView } from "./views/spending";
+import { TransactionsView } from "./views/transactions";
 import { LogView } from "./views/log";
 import { BacklogView } from "./views/backlog";
 import { startLive } from "./live";
@@ -22,16 +23,18 @@ const routes: Record<string, () => View> = {
   "accounts/banks": BanksView,
   "accounts/manual": ManualView,
   "account/": AccountView,
-  "budget": BudgetView,
   "spending": SpendingView,
+  "recurring": RecurringView,
+  "budget": RecurringView, // old links
+  "transactions": TransactionsView,
   "debt": DebtView,
   "documents": DocumentsView,
   "backlog": BacklogView,
   "log": LogView,
 };
 
-// The shared soft shell: icon sidebar that folds to a rail, Accounts' sub-pages in a
-// collapsible group (tabs on the page on a phone), no blank flash between pages.
+// The shared soft shell: icon sidebar that folds to a rail, Accounts' and Spending's sub-pages in a
+// collapsible groups (tabs on the page on a phone), no blank flash between pages.
 const { rerender } = softApp(routes, {
   title: "finance",
   nav: [
@@ -41,8 +44,11 @@ const { rerender } = softApp(routes, {
       { label: "Linked banks", href: "#accounts/banks", match: /^accounts\/banks/ },
       { label: "Log by hand", href: "#accounts/manual", match: /^accounts\/manual/ },
     ] },
-    { label: "Budget", href: "#budget", icon: icon("pie", 18) },
-    { label: "Spending", href: "#spending", icon: icon("receipt", 18) },
+    { label: "Spending", href: "#spending", icon: icon("receipt", 18), match: /^(spending|recurring|transactions|budget)$/, children: [
+      { label: "Overview", href: "#spending", match: /^spending$/ },
+      { label: "Recurring", href: "#recurring", match: /^(recurring|budget)$/ },
+      { label: "Transactions", href: "#transactions", match: /^transactions$/ },
+    ] },
     { label: "Debt", href: "#debt", icon: icon("down", 18) },
     { label: "Documents", href: "#documents", icon: icon("file", 18), short: "Docs" },
     { label: "Backlog", href: "#backlog", icon: icon("list", 18) },

@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import express, { NextFunction, Request, Response } from "express";
 import { db, filesDir, logActivity } from "./store";
-import { accountsWithLatest, debtSeries, merchantOf, missingInfo, netWorthSeries, overview, monthlyOf, spending } from "./calc";
+import { accountsWithLatest, debtSeries, deposits, merchantOf, missingInfo, netWorthSeries, overview, monthlyOf, recurringCharges, spending } from "./calc";
 import { listBackups, runBackup } from "./backup";
 import { zip } from "./zip";
 import { handleMcp } from "./mcp";
@@ -170,9 +170,10 @@ export function createApp() {
   app.get("/api/debt", (_req, res) => res.json({ series: debtSeries() }));
   app.get("/api/recurring", (_req, res) => {
     const rows = db().prepare("SELECT * FROM recurring ORDER BY active DESC, frequency DESC, amount DESC").all() as any[];
-    res.json({ recurring: rows.map((r) => ({ ...r, monthly: monthlyOf(r.amount, r.frequency), missing: missingInfo(r) })) });
+    res.json({ recurring: rows.map((r) => ({ ...r, monthly: monthlyOf(r.amount, r.frequency), missing: missingInfo(r), charges: recurringCharges(r) })) });
   });
   app.get("/api/income", (_req, res) => res.json({ income: db().prepare("SELECT * FROM income").all() }));
+  app.get("/api/income/deposits", (_req, res) => res.json({ deposits: deposits() }));
   app.get("/api/notes", (_req, res) => res.json({ notes: db().prepare("SELECT * FROM period_notes ORDER BY as_of").all() }));
   // account_ids: the accounts whose balances a document set (comma-separated), which ties a statement to its account.
   app.get("/api/documents", (_req, res) =>
@@ -420,16 +421,21 @@ export function createApp() {
     const where: string[] = [], args: unknown[] = [];
     if (q.from) { where.push("t.posted >= ?"); args.push(q.from); }
     if (q.to) { where.push("t.posted <= ?"); args.push(q.to); }
-    if (q.account_id) { where.push("t.account_id = ?"); args.push(q.account_id); }
+    if (q.account_id === "cards") where.push("a.kind = 'card'");
+    else if (q.account_id) { where.push("t.account_id = ?"); args.push(q.account_id); }
     if (q.category) { where.push("t.category = ?"); args.push(q.category); }
     if (q.uncategorized === "1") where.push("t.category IS NULL");
     if (q.q) { where.push("(t.description LIKE ? OR t.payee LIKE ? OR t.memo LIKE ?)"); args.push(...Array(3).fill(`%${q.q}%`)); }
     const limit = Math.min(Number(q.limit) || 200, 1000);
+    const filter = `FROM transactions t JOIN accounts a ON a.id=t.account_id ${where.length ? "WHERE " + where.join(" AND ") : ""}`;
+    const summary = db().prepare(`SELECT COUNT(*) AS count, COALESCE(-SUM(CASE WHEN t.amount < 0 THEN t.amount END), 0) AS out,
+      COALESCE(SUM(CASE WHEN t.amount > 0 THEN t.amount END), 0) AS "in" ${filter}`).get(...args);
     const rows = db().prepare(`SELECT t.id, t.account_id, a.name AS account, t.posted, t.amount, t.description, t.payee, t.memo, t.mcc,
         t.category, t.category_source, t.notes, t.document_id
       FROM transactions t JOIN accounts a ON a.id=t.account_id ${where.length ? "WHERE " + where.join(" AND ") : ""}
       ORDER BY t.posted DESC, t.id DESC LIMIT ?`).all(...args, limit) as any[];
-    res.json({ transactions: rows.map((t) => ({ ...t, merchant: merchantOf(t) })), categories: CATEGORIES });
+    const used = (db().prepare("SELECT DISTINCT category FROM transactions WHERE category IS NOT NULL").all() as { category: string }[]).map((r) => r.category);
+    res.json({ transactions: rows.map((t) => ({ ...t, merchant: merchantOf(t) })), summary, categories: [...new Set([...CATEGORIES, ...used])] });
   }));
   // Transactions read off a statement (a card the feed can't reach): [{posted, amount, description, payee?}], money out negative.
   app.post("/api/transactions", wrap((req, res) => {
@@ -459,11 +465,13 @@ export function createApp() {
   app.post("/api/transactions/categorize", wrap((req, res) => {
     const ids = (need(req.body.ids, "ids") as unknown[]).map(Number).filter(Number.isInteger);
     if (!ids.length) throw new Bad("ids must list transaction ids");
-    const n = setCategory(ids, need(req.body.category, "category"));
-    changed(`Sorted ${n} transaction${n === 1 ? "" : "s"} as ${req.body.category}`);
+    if (!("category" in req.body)) throw new Bad("category is required (empty puts them back to automatic)");
+    const n = setCategory(ids, req.body.category);
+    changed(req.body.category ? `Sorted ${n} transaction${n === 1 ? "" : "s"} as ${req.body.category}` : `Put ${n} transaction${n === 1 ? "" : "s"} back to automatic sorting`);
     res.json({ ok: true, updated: n });
   }));
-  app.get("/api/spending", (req, res) => res.json(spending(Math.min(Math.max(Number(req.query.months) || 6, 2), 24))));
+  app.get("/api/spending", (req, res) => res.json(spending(Math.min(Math.max(Number(req.query.months) || 6, 2), 24),
+    String(req.query.scope ?? "all"), req.query.rent !== "0")));
   app.get("/api/rules", (_req, res) => res.json({ rules: db().prepare("SELECT * FROM category_rules ORDER BY category, pattern").all() }));
   app.post("/api/rules", wrap((req, res) => {
     const pattern = String(need(req.body.pattern, "pattern")).trim(), category = String(need(req.body.category, "category")).trim().slice(0, 40);

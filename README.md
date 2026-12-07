@@ -58,14 +58,20 @@ over instead of duplicating them.
   (connect, match accounts, sync now, disconnect), a form to log a
   set of month-end balances, and a history chart and table for each account,
   plus its latest breakdown (e.g. Roth vs pre-tax) when a statement gives one.
-- **Budget:** income and recurring payments, all editable in place, with any
-  payment missing an amount or due date highlighted, plus a
-  "Rent & utilities" card for bills paid outside any statement (Venmo, cash):
-  report each month's amount, with the receipt, and see the last six months.
-- **Spending:** this month by category against the three months before it,
-  spending by month, charges that repeat at a steady amount (flagged when they
-  aren't in the Budget, which catches forgotten subscriptions), top merchants,
-  every transaction (searchable, category editable in place) and the sorting rules.
+- **Spending**, three pages:
+  - **Overview:** all cards, one card or everything, with rent in or out; the
+    last twelve months by category with each one's biggest merchants (click one
+    to see its transactions), spending by month, this month against the three
+    before it, and top merchants.
+  - **Recurring:** income and recurring payments, all editable in place, with
+    any payment missing an amount or due date highlighted, the last real charge
+    found for each (one click to take its amount), paychecks the feed has seen,
+    charges that repeat but aren't tracked yet, and a "Rent & utilities" grid
+    that fills itself from card and bank charges; months paid by Venmo are
+    reported by hand, with the receipt.
+  - **Transactions:** every transaction, filtered by text, category, account
+    and period; fix one category in place or tick several and sort them
+    together; plus the sorting rules.
 - **Debt:** each loan's balance, rate and status, the payoff chart, and the
   interest accruing each month.
 - **Documents:** a grid of which statements are on file for each account, month

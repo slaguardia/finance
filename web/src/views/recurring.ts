@@ -1,9 +1,10 @@
 import type { View } from "@brainbot/web-toolkit/shell";
 import { button, table } from "@brainbot/web-toolkit/components";
-import { api, send, type Doc, type Recurring } from "../api";
-import { h, lastMonths, month, monthName, ordinal, pct, shortMonth, usd0, usd2, parseMoney } from "../fmt";
+import { api, send, type Deposit, type Doc, type Recurring, type Spending } from "../api";
+import { day, h, lastMonths, month, monthName, ordinal, pct, shortMonth, usd0, usd2, parseMoney } from "../fmt";
 import { editable, pageHead, removeBtn, scrolledToEnd, section, splitBar, tile, tiles, withTip } from "@brainbot/web-toolkit/soft";
 import { icon } from "../icons";
+import { spendTabs } from "./spending";
 
 const PER = [{ value: "week", label: "per week" }, { value: "month", label: "per month" }, { value: "year", label: "per year" }];
 const FREQ = [
@@ -25,12 +26,13 @@ function categoryBar(rows: Recurring[]): HTMLElement {
   return h("div", { class: "fn-catbar" }, splitBar(parts.map(([k, v]) => ({ label: catLabel(k), value: v, color: `var(--cat-${k})`, text: `${usd0(v)}/mo` }))));
 }
 
-export const BudgetView = (): View => ({
+export const RecurringView = (): View => ({
   async mount(el) {
-    const [income, recurring, o, docs] = await Promise.all([api.income(), api.recurring(), api.overview(), api.documents()]);
+    const [income, recurring, o, docs, deposits, sp] = await Promise.all([api.income(), api.recurring(), api.overview(), api.documents(), api.deposits(), api.spending(6, "all", true)]);
     const b = o.budget;
     el.replaceChildren(
-      pageHead("Budget", h("span", {}, "Click any value to change it. It saves straight away and everything else updates. ", missingJump(recurring))),
+      pageHead("Recurring", h("span", {}, "Your income and the bills that come back every month or year. Click any value to change it. ", missingJump(recurring))),
+      spendTabs("#recurring"),
       tiles(
         tile({ label: "Take-home a month", value: usd0(b.take_home), icon: icon("wallet"), tone: "link" }),
         tile({ label: "Fixed bills a month", value: usd0(b.fixed), icon: icon("calendar"), tone: "maybe", sub: `${pct(b.fixed_share)} of take-home` }),
@@ -47,7 +49,7 @@ export const BudgetView = (): View => ({
           usd2(i.per === "week" ? (i.amount * 52) / 12 : i.per === "year" ? i.amount / 12 : i.amount),
           removeBtn(i.label, () => send("DELETE", `/api/income/${i.id}`)),
         ]),
-      }), button({ label: "+ Add income", onClick: () => {
+      }), paychecks(deposits), button({ label: "+ Add income", onClick: () => {
         const label = prompt("Income source (e.g. Side work)");
         if (label) send("POST", "/api/income", { label, amount: 0, per: "month" }).catch((e) => alert(e.message));
       } })),
@@ -55,6 +57,7 @@ export const BudgetView = (): View => ({
         const name = prompt("What is it? (e.g. Netflix)");
         if (name) send("POST", "/api/recurring", { name, frequency: "monthly", category: "subscription" }).catch((e) => alert(e.message));
       } })),
+      untracked(sp, recurring) ?? "",
     );
   },
 });
@@ -79,6 +82,14 @@ function rentCard(recurring: Recurring[], docs: Doc[]): HTMLElement {
   const reported = (r: Recurring, m: string) => docs.filter((d) => d.type === "Bill" && d.issuer === r.name && d.doc_date?.startsWith(m));
   const cell = (r: Recurring, m: string) => {
     const ds = reported(r, m);
+    const paid = ds.length ? [] : r.charges.filter((c) => coversMonth(r, c.posted) === m);
+    if (paid.length) {
+      const total = paid.reduce((s, c) => s + c.amount, 0);
+      return h("td", {}, withTip(h("span", { class: "fn-stmt fn-num", tabindex: "0" }, usd0(total)), () => [
+        h("strong", {}, `${r.name} · ${month(m)}`), h("div", { class: "fn-tip-value" }, usd2(total)),
+        ...paid.map((c) => h("div", { class: "fn-tip-sub" }, `Paid on ${c.account}, ${day(c.posted)}`)),
+        h("div", { class: "fn-tip-foot" }, "Found in your card and bank transactions, so there's nothing to report.")]));
+    }
     if (!ds.length) {
       const due = m === now;
       const b = h("button", { type: "button", class: due ? "fn-cell-due" : "fn-cell-add", "aria-label": `Report ${r.name} for ${month(m)}` },
@@ -105,7 +116,7 @@ function rentCard(recurring: Recurring[], docs: Doc[]): HTMLElement {
   const add = h("button", { type: "button", class: "fn-more fn-linkbtn" }, "+ Add a rent or utility bill");
   add.addEventListener("click", () => open(null, now));
   return section(h("span", {}, icon("home2", 16), " Rent & utilities"),
-    h("p", { class: "fn-muted fn-note" }, "Paid by Venmo, so they don't show up on a statement. Click a month to report what you paid."),
+    h("p", { class: "fn-muted fn-note" }, "Months paid on a card or from the bank fill in by themselves. For anything paid by Venmo, click the month to report what you paid."),
     grid, panel, add);
 }
 
@@ -157,6 +168,50 @@ function reportPanel(r: Recurring | null, m: string, close: () => void): Node[] 
   ];
 }
 
+/** The month a charge pays for. Rent charged in the last days of a month is next month's rent. */
+function coversMonth(r: Recurring, posted: string): string {
+  if ((r.category ?? "").toLowerCase() !== "rent") return posted.slice(0, 7);
+  const d = new Date(`${posted}T12:00:00`);
+  d.setDate(d.getDate() + 5);
+  return d.toLocaleDateString("en-CA").slice(0, 7);
+}
+
+/** The last real charge found for a payment, and a one-click fix when its amount doesn't match. */
+function lastCharged(r: Recurring): HTMLElement | string {
+  const c = r.charges[0];
+  if (!c) return h("span", { class: "fn-muted" }, r.active ? "Not seen" : "—");
+  const cell = h("div", { class: "fn-lastpaid" }, h("span", { class: "fn-nowrap" }, day(c.posted)), h("small", { class: "fn-muted" }, `${usd2(c.amount)} on ${c.account}`));
+  if (r.active && (r.amount == null || Math.abs(c.amount - r.amount) >= 0.01)) {
+    const b = h("button", { type: "button", class: "fn-pill fn-pill-maybe fn-pill-inline" }, r.amount == null ? `Use ${usd2(c.amount)}` : `Update to ${usd2(c.amount)}`);
+    b.addEventListener("click", () => send("PATCH", `/api/recurring/${r.id}`, { amount: c.amount }).catch((e) => alert(e.message)));
+    cell.append(b);
+  }
+  return cell;
+}
+
+/** Paychecks the bank feed has seen, to check the take-home figure against. */
+function paychecks(deposits: Deposit[]): HTMLElement | null {
+  const real = deposits.filter((d) => d.typical >= 50);
+  if (!real.length) return null;
+  return h("p", { class: "fn-muted fn-note" }, "Seen in the last four months: ",
+    ...real.flatMap((d, i) => [i ? "; " : "", h("strong", {}, d.source), ` ${d.count} times, usually ${usd2(d.typical)}, last on ${day(d.last)}`]), ".");
+}
+
+/** Charges that came back three or more months running but aren't a payment here yet. */
+function untracked(sp: Spending, recurring: Recurring[]): HTMLElement | null {
+  const recent = recurring.flatMap((r) => r.charges);
+  const known = (amount: number) => recent.some((c) => Math.abs(c.amount - amount) < 1);
+  const rows = sp.repeating.filter((x) => !x.in_budget && !known(x.typical));
+  if (!rows.length) return null;
+  return section("Repeating charges you don't track",
+    h("p", { class: "fn-muted fn-note" }, "These showed up at about the same amount in three or more of the last four months. Add the real bills; ignore the rest."),
+    table({
+      columns: ["Merchant", "Usually", "Months", "Last", ""],
+      rows: rows.map((x) => [x.merchant, usd2(x.typical), `${x.months} of 4`, day(x.last),
+        button({ label: "Add", onClick: () => send("POST", "/api/recurring", { name: x.merchant, amount: x.typical, frequency: "monthly", category: "subscription" }).catch((e) => alert(e.message)) })]),
+    }));
+}
+
 const needsInfo = (rows: Recurring[]) => rows.filter((r) => r.missing.length);
 
 /** A pill under the page title that jumps to the recurring table when something's incomplete. */
@@ -182,7 +237,7 @@ function recurringTable(rows: Recurring[]): HTMLElement {
   const sorted = [...rows].sort((a, b) => (b.active - a.active) || (CATS.indexOf(catKey(a)) + 1 || 99) - (CATS.indexOf(catKey(b)) + 1 || 99) || b.monthly - a.monthly);
   const catOptions = [...new Set([...CATS, ...rows.map((r) => r.category ?? "").filter(Boolean)])].map((c) => ({ value: c, label: catLabel(c) }));
   return table({
-    columns: ["Payment", "How often", "Due", "Amount", "Per month", "Category", "Active", ""],
+    columns: ["Payment", "How often", "Due", "Amount", "Last charged", "Per month", "Category", "Active", ""],
     rows: sorted.map((r) => [
       h("div", { class: `fn-namecell c-${catKey(r)}${r.active ? "" : " fn-off"}` }, h("span", { class: "fn-dot" }),
         editable({ value: r.name, display: r.name, save: (v) => patch(r, { name: v }) })),
@@ -199,6 +254,7 @@ function recurringTable(rows: Recurring[]): HTMLElement {
           }),
       editable({ value: r.amount, display: r.amount == null ? "Add amount" : usd2(r.amount), type: "number", missing: r.amount == null && !!r.active,
         save: (v) => patch(r, { amount: parseMoney(v) }) }),
+      lastCharged(r),
       h("b", { class: "fn-num" }, usd2(r.monthly)),
       tag(editable({ value: r.category ?? "", display: r.category ? catLabel(r.category) : "Set", type: "select", options: catOptions,
         save: (v) => patch(r, { category: v }) }), catKey(r)),

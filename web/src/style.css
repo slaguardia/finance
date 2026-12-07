@@ -98,7 +98,7 @@ a.fn-stmt:hover { filter: brightness(1.25); }
   .fn-taxforms td { white-space: normal; }
   .fn-taxforms .fn-open { padding: 6px 8px; }
   .fn-taxforms .fn-open span { display: none; }
-  .fn-txns :is(th, td):nth-child(3) { display: none; }
+  .fn-txn-table :is(th, td):nth-child(4) { display: none; }
   .cap-nav-vert a[href="#backlog"] { display: none; } /* seven tabs fit; the Backlog is linked from the Log page */
   .fn-sgrid th:first-child, .fn-sgrid td:first-child { min-width: 132px; }
 }
@@ -190,4 +190,40 @@ a.fn-stmt:hover { filter: brightness(1.25); }
   .fn-plaid-sync { width: 100%; justify-content: space-between; text-align: left; }
   .fn-bank-acct { grid-template-columns: minmax(0, 1fr) auto; }
   .fn-bank-acct .fn-input { grid-column: 1 / -1; }
+}
+/* ---- spending pages: overview controls, category ledger, transactions bulk sort ---- */
+.fn-spend-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin: 0 0 18px; }
+.fn-spend-controls .fn-seg { flex-wrap: wrap; }
+.fn-toggle { display: inline-flex; align-items: center; gap: 5px; }
+.fn-ledger { list-style: none; margin: 4px 0 0; padding: 0; }
+.fn-ledger li + li { border-top: 1px solid var(--hairline); }
+.fn-ledger-row { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(80px, 1fr) auto; align-items: center; gap: 18px; width: 100%;
+  padding: 11px 8px; margin: 0 -8px; box-sizing: content-box; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.fn-ledger-row:hover { background: color-mix(in srgb, var(--c) 8%, transparent); }
+.fn-ledger-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.fn-ledger-name { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 10px; }
+.fn-ledger-name strong { font-weight: 650; }
+.fn-ledger-name small { grid-column: 2; color: var(--fg-muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fn-ledger-bar { height: 8px; border-radius: 999px; background: color-mix(in srgb, var(--fg) 6%, transparent); overflow: hidden; }
+.fn-ledger-bar i { display: block; height: 100%; width: var(--w); border-radius: inherit; background: var(--c); }
+.fn-ledger-num { display: grid; justify-items: end; min-width: 108px; }
+.fn-ledger-num strong { font-family: var(--font-num); font-weight: 700; }
+.fn-ledger-num small { color: var(--fg-muted); font-size: 12.5px; white-space: nowrap; }
+.fn-ledger-foot { margin: 12px 0 0; }
+.fn-ledger-foot .fn-linkbtn { color: var(--link); font-weight: 600; }
+.fn-txn-sum { margin: -4px 0 10px; }
+.fn-check { width: 17px; height: 17px; margin: 0; accent-color: var(--accent); cursor: pointer; vertical-align: middle; }
+.fn-txn-table :is(th, td):first-child { width: 1%; padding-right: 2px; }
+.fn-bulk { position: sticky; top: 8px; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 12px; padding: 10px 12px;
+  border-radius: 14px; background: color-mix(in srgb, var(--accent) 16%, var(--card)); box-shadow: 0 6px 20px rgb(0 0 0 / 0.25); }
+.fn-bulk[hidden] { display: none; }
+.fn-bulk strong { margin-right: 4px; }
+.fn-bulk .fn-input { flex: 1 1 180px; width: auto; background: var(--card); }
+.fn-lastpaid { display: grid; justify-items: start; gap: 2px; }
+.fn-lastpaid small { font-size: 12px; white-space: nowrap; }
+.fn-lastpaid .fn-pill-inline { margin: 3px 0 0; }
+@media (max-width: 760px) {
+  .fn-ledger-row { grid-template-columns: minmax(0, 1fr) auto; row-gap: 8px; }
+  .fn-ledger-bar { grid-column: 1 / -1; grid-row: 2; }
+  .fn-ledger-num { min-width: 0; }
 }

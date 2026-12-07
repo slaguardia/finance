@@ -215,9 +215,20 @@ const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); retu
  * month against the three before it, top merchants, and charges that repeat
  * monthly but aren't in the budget yet.
  */
-export function spending(nMonths = 6) {
+/** Which accounts a spending view covers: every card ("cards"), one account by id, or everything ("all"). */
+export function scopeSql(scope: string): { sql: string; args: string[] } {
+  if (scope === "cards") return { sql: "account_id IN (SELECT id FROM accounts WHERE kind='card')", args: [] };
+  if (scope && scope !== "all") return { sql: "account_id = ?", args: [scope] };
+  return { sql: "1", args: [] };
+}
+
+export function spending(nMonths = 6, scope = "all", rent = true) {
   const months = monthsBack(nMonths), first = months[0] + "-01";
-  const rows = db().prepare(`SELECT * FROM transactions WHERE posted >= ? AND (${spendingSql}) ORDER BY posted`).all(first, ...NOT_SPENDING) as Txn[];
+  const sc = scopeSql(scope);
+  const all = db().prepare(`SELECT * FROM transactions WHERE posted >= ? AND (${spendingSql}) ORDER BY posted`).all(first, ...NOT_SPENDING) as Txn[];
+  const inScope = new Set((db().prepare(`SELECT id FROM transactions WHERE posted >= ? AND ${sc.sql}`).all(first, ...sc.args) as { id: number }[]).map((r) => r.id));
+  // Rent is a fixed bill (it's on the Recurring page); leaving it out shows what's left to choose about.
+  const rows = all.filter((t) => inScope.has(t.id) && (rent || t.category !== "Housing"));
   const by_month = months.map((m) => {
     const by: Record<string, number> = {};
     for (const t of rows) if (t.posted.startsWith(m)) by[t.category ?? "Uncategorized"] = (by[t.category ?? "Uncategorized"] ?? 0) - t.amount;
@@ -240,8 +251,70 @@ export function spending(nMonths = 6) {
   }
   const top_merchants = [...merchants.values()].map((m) => ({ ...m, spent: cents(m.spent) })).filter((m) => m.spent > 0).sort((a, b) => b.spent - a.spent).slice(0, 15);
 
+  // The last twelve full months by category, each with its biggest merchants.
+  const year = by_month.slice(-13, -1).map((m) => m.month);
+  const cat = new Map<string, { spent: number; merchants: Map<string, number> }>();
+  for (const t of rows) {
+    if (!year.includes(t.posted.slice(0, 7))) continue;
+    const k = t.category ?? "Uncategorized", c = cat.get(k) ?? { spent: 0, merchants: new Map() };
+    c.spent -= t.amount; c.merchants.set(merchantOf(t), (c.merchants.get(merchantOf(t)) ?? 0) - t.amount); cat.set(k, c);
+  }
+  const yearTotal = [...cat.values()].reduce((s, c) => s + c.spent, 0);
+  const categories = [...cat].map(([category, c]) => ({
+    category, spent: cents(c.spent), monthly: cents(c.spent / Math.max(year.length, 1)), share: yearTotal > 0 ? c.spent / yearTotal : 0,
+    top: [...c.merchants].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([merchant, spent]) => ({ merchant, spent: cents(spent) })),
+  })).filter((c) => c.spent > 0).sort((a, b) => b.spent - a.spent);
+
   const totals = db().prepare("SELECT COUNT(*) AS n, SUM(category IS NULL) AS uncategorized, MIN(posted) AS since, MAX(posted) AS latest FROM transactions").get() as any;
-  return { months, by_month, this_month, top_merchants, repeating: repeating(rows, months), ...totals };
+  const accounts = db().prepare("SELECT DISTINCT a.id, a.name, a.kind FROM accounts a JOIN transactions t ON t.account_id=a.id ORDER BY a.sort").all();
+  return { months, by_month, this_month, top_merchants, categories, year, scope, rent, accounts,
+    repeating: repeating(all, months), ...totals };
+}
+
+const STOP = new Set(["loan", "bill", "bills", "payment", "monthly", "annual", "insurance", "internet", "membership", "transfer", "business",
+  "subscription", "with", "from", "fees", "utilities", "electric", "water", "own", "app", "llc", "pro", "gym", "car", "parking", "permit", "account"]);
+
+/**
+ * The real charges behind a recurring payment, newest first (last ~13 months): outflows whose text has a
+ * distinctive word from its name, within 5% of its amount; rent also matches Housing; failing that, for a
+ * monthly bill listed under a different name (a life insurance premium), the exact amount three or more times.
+ */
+export function recurringCharges(r: { name: string; amount: number | null; category: string | null; frequency: string }) {
+  const since = new Date(Date.parse(today()) - 400 * DAY).toISOString().slice(0, 10);
+  const out = db().prepare(`SELECT t.posted, t.amount, t.description, t.payee, t.category, a.name AS account FROM transactions t JOIN accounts a ON a.id=t.account_id
+    WHERE t.posted >= ? AND t.amount < 0 AND (t.category IS NULL OR t.category != 'Transfer') ORDER BY t.posted DESC`).all(since) as (Txn & { account: string })[];
+  // Yearly bills are matched tightly (a 5% window catches any shop with a similar total); monthly ones drift a little.
+  const often = ["weekly", "biweekly", "monthly"].includes(r.frequency);
+  const near = (t: Txn) => r.amount == null || Math.abs(-t.amount - r.amount) <= (often ? Math.max(r.amount * 0.05, 1) : Math.max(r.amount * 0.01, 0.5));
+  const text = (t: Txn) => `${t.payee ?? ""} ${t.description}`.toLowerCase();
+  const words = r.name.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !STOP.has(w));
+  let best: typeof out = [];
+  for (const w of words) {
+    const key = often ? w : w.slice(0, 5); // statements shorten names ("PHILA" for Philadelphia)
+    const hit = out.filter((t) => text(t).includes(key) && near(t));
+    if (hit.length > best.length) best = hit;
+  }
+  // A card's annual fee is just "ANNUAL FEE" or "RENEWAL MEMBERSHIP FEE" on the statement.
+  if (!best.length && !often && r.amount != null) best = out.filter((t) => /\b(fee|renewal)\b/.test(text(t)) && near(t));
+  if (!best.length && (r.category ?? "").toLowerCase() === "rent") best = out.filter((t) => t.category === "Housing" && near(t));
+  // By amount alone only for something charged at least monthly, where the repeats themselves are the evidence.
+  if (!best.length && r.amount != null && r.amount >= 20 && ["weekly", "biweekly", "monthly"].includes(r.frequency)) {
+    const exact = out.filter((t) => Math.abs(-t.amount - r.amount!) < 0.01);
+    if (exact.length >= 3) best = exact;
+  }
+  return best.slice(0, 13).map((t) => ({ posted: t.posted, amount: cents(-t.amount), account: t.account }));
+}
+
+/** Paychecks and other money in, by source, over the last four months of cash accounts. */
+export function deposits() {
+  const since = new Date(Date.parse(today()) - 120 * DAY).toISOString().slice(0, 10);
+  const rows = db().prepare(`SELECT t.posted, t.amount, t.description, t.payee FROM transactions t JOIN accounts a ON a.id=t.account_id
+    WHERE a.kind='cash' AND t.category='Income' AND t.amount > 0 AND t.posted >= ? ORDER BY t.posted`).all(since) as Txn[];
+  const by = new Map<string, Txn[]>();
+  for (const t of rows) { const k = merchantOf(t); (by.get(k) ?? by.set(k, []).get(k)!).push(t); }
+  return [...by].map(([source, ts]) => ({
+    source, count: ts.length, typical: median(ts.map((t) => t.amount)), last: ts[ts.length - 1].posted, total: cents(ts.reduce((s, t) => s + t.amount, 0)),
+  })).filter((d) => d.count >= 2).sort((a, b) => b.total - a.total);
 }
 
 /** Charges from one merchant in at least 3 of the last 4 full months, at a steady amount. */
