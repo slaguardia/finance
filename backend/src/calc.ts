@@ -222,7 +222,7 @@ export function scopeSql(scope: string): { sql: string; args: string[] } {
   return { sql: "1", args: [] };
 }
 
-export function spending(nMonths = 6, scope = "all", bills = true, grouped = true) {
+export function spending(nMonths = 6, scope = "all", bills = true, grouped = true, month = "") {
   const months = monthsBack(nMonths), first = months[0] + "-01";
   const sc = scopeSql(scope);
   const all = db().prepare(`SELECT * FROM transactions WHERE posted >= ? AND (${spendingSql}) ORDER BY posted`).all(first, ...NOT_SPENDING) as Txn[];
@@ -254,23 +254,24 @@ export function spending(nMonths = 6, scope = "all", bills = true, grouped = tru
   }
   const top_merchants = [...merchants.values()].map((m) => ({ ...m, spent: cents(m.spent) })).filter((m) => m.spent > 0).sort((a, b) => b.spent - a.spent).slice(0, 15);
 
-  // The last twelve full months by category, each with its biggest merchants.
+  // By category, each with its biggest merchants: the last twelve full months, or one month ("2026-11").
   const year = by_month.slice(-13, -1).map((m) => m.month);
+  const span = months.includes(month) ? [month] : year;
   const cat = new Map<string, { spent: number; merchants: Map<string, number> }>();
   for (const t of rows) {
-    if (!year.includes(t.posted.slice(0, 7))) continue;
+    if (!span.includes(t.posted.slice(0, 7))) continue;
     const k = t.category ?? "Uncategorized", c = cat.get(k) ?? { spent: 0, merchants: new Map() };
     c.spent -= t.amount; c.merchants.set(merchantOf(t), (c.merchants.get(merchantOf(t)) ?? 0) - t.amount); cat.set(k, c);
   }
   const yearTotal = [...cat.values()].reduce((s, c) => s + c.spent, 0);
   const categories = [...cat].map(([category, c]) => ({
-    category, spent: cents(c.spent), monthly: cents(c.spent / Math.max(year.length, 1)), share: yearTotal > 0 ? c.spent / yearTotal : 0,
+    category, spent: cents(c.spent), monthly: cents(c.spent / Math.max(span.length, 1)), share: yearTotal > 0 ? c.spent / yearTotal : 0,
     top: [...c.merchants].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([merchant, spent]) => ({ merchant, spent: cents(spent) })),
   })).filter((c) => c.spent > 0).sort((a, b) => b.spent - a.spent);
 
   const totals = db().prepare("SELECT COUNT(*) AS n, SUM(category IS NULL) AS uncategorized, MIN(posted) AS since, MAX(posted) AS latest FROM transactions").get() as any;
   const accounts = db().prepare("SELECT DISTINCT a.id, a.name, a.kind FROM accounts a JOIN transactions t ON t.account_id=a.id ORDER BY a.sort").all();
-  return { months, by_month, this_month, top_merchants, categories, year, scope, bills, grouped, accounts, groups: groups(),
+  return { months, by_month, this_month, top_merchants, categories, year, month: span.length === 1 ? span[0] : "", scope, bills, grouped, accounts, groups: groups(),
     repeating: repeating(all, months), ...totals };
 }
 

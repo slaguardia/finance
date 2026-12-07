@@ -3,8 +3,9 @@ import type { View } from "@brainbot/web-toolkit/shell";
 import { muted, pageHead, removeBtn, section } from "@brainbot/web-toolkit/soft";
 import { button, table } from "@brainbot/web-toolkit/components";
 import { api, send, type Txn } from "../api";
-import { day, h, todayIso, usd0, usd2 } from "../fmt";
+import { day, h, month, todayIso, usd0, usd2 } from "../fmt";
 import { spendTabs } from "./spending";
+import { categoryPicker } from "../picker";
 
 const PERIODS = [["30d", "Last 30 days"], ["month", "This month"], ["last", "Last month"], ["90d", "Last 90 days"], ["12m", "Last 12 months"], ["all", "All time"]] as const;
 const NONE = "__none"; // the "Uncategorized" choice in the category filter
@@ -35,7 +36,10 @@ function range(period: string): { from?: string; to?: string } {
     case "12m": return { from: iso(new Date(y - 1, m - 1, d)) };
     case "month": return { from: iso(new Date(y, m - 1, 1)) };
     case "last": return { from: iso(new Date(y, m - 2, 1)), to: iso(new Date(y, m - 1, 0)) };
-    default: return {};
+    default: {
+      const one = period.match(/^(\d{4})-(\d{2})$/); // a month handed over from the Overview
+      return one ? { from: `${period}-01`, to: iso(new Date(Number(one[1]), Number(one[2]), 0)) } : {};
+    }
   }
 }
 
@@ -52,7 +56,8 @@ export const TransactionsView = (): View => ({
       opt("", "All categories", filter.category), opt(NONE, "Uncategorized", filter.category), ...categories.map((c) => opt(c, c, filter.category)));
     const acct = h("select", { class: "fn-input", "aria-label": "Account" },
       opt("", "All accounts", filter.account), opt("cards", "All cards", filter.account), ...money.map((a) => opt(a.id, a.name, filter.account)));
-    const per = h("select", { class: "fn-input", "aria-label": "Period" }, ...PERIODS.map(([v, l]) => opt(v, l, filter.period)));
+    const periods: (readonly [string, string])[] = [...PERIODS, ...(/^\d{4}-\d{2}$/.test(filter.period) ? [[filter.period, month(filter.period)] as [string, string]] : [])];
+    const per = h("select", { class: "fn-input", "aria-label": "Period" }, ...periods.map(([v, l]) => opt(v, l, filter.period)));
     const grp = h("select", { class: "fn-input", "aria-label": "Group" }, opt("", "All groups", filter.group), ...groups.map((g) => opt(g, g, filter.group)));
 
     const load = () => renderList(list, categories, groups);
@@ -82,19 +87,15 @@ async function renderList(list: HTMLElement, categories: string[], groups: strin
   const picked = new Set<number>();
 
   const count = h("strong", {});
-  const to = h("select", { class: "fn-input", "aria-label": "New category" },
-    h("option", { value: "" }, "Choose a category"), ...categories.map((c) => h("option", { value: c }, c)), h("option", { value: NONE }, "Back to automatic"));
-  const apply = button({ label: "Sort", variant: "primary", onClick: async () => {
-    if (!to.value || !picked.size) return;
-    await send("POST", "/api/transactions/categorize", { ids: [...picked], category: to.value === NONE ? "" : to.value }).catch((e) => alert(e.message));
-  } });
+  const sortAs = categoryPicker({ current: null, categories, label: "Sort as…", aria: "Sort the selected transactions",
+    pick: (c) => send("POST", "/api/transactions/categorize", { ids: [...picked], category: c ?? "" }) });
   const name = h("input", { class: "fn-input", list: "fn-group-names", placeholder: "Group, e.g. Portugal trip", "aria-label": "Group name" });
   const names = h("datalist", { id: "fn-group-names" }, ...groups.map((g) => h("option", { value: g })));
   const group = (g: string) => send("POST", "/api/transactions/group", { ids: [...picked], group: g }).catch((e) => alert(e.message));
   const put = button({ label: "Add to group", variant: "primary", onClick: () => { if (name.value.trim() && picked.size) group(name.value.trim()); } });
   const out = button({ label: "Remove from group", onClick: () => { if (picked.size) group(""); } });
   const bar = h("div", { class: "fn-bulk", role: "region", "aria-label": "Change selected transactions", hidden: "" },
-    h("div", { class: "fn-bulk-row" }, count, to, apply, button({ label: "Clear", onClick: () => { picked.clear(); boxes.forEach((b) => (b.checked = false)); sync(); } })),
+    h("div", { class: "fn-bulk-row" }, count, sortAs, button({ label: "Clear", onClick: () => { picked.clear(); boxes.forEach((b) => (b.checked = false)); sync(); } })),
     h("div", { class: "fn-bulk-row" }, name, names, put, ...(groups.length ? [out] : [])));
 
   const boxes: HTMLInputElement[] = [];
@@ -132,28 +133,15 @@ async function renderList(list: HTMLElement, categories: string[], groups: strin
 }
 
 function txnRow(t: Txn, categories: string[]): (string | Node)[] {
-  const options = [{ value: "", label: "Uncategorized (automatic)" }, ...[...new Set([...categories, ...(t.category ? [t.category] : [])])].map((c) => ({ value: c, label: c }))];
   return [
     h("span", { class: "fn-nowrap" }, day(t.posted)),
     h("div", { class: "fn-desc" }, h("strong", {}, t.merchant), t.merchant !== t.description ? h("small", { class: "fn-muted" }, t.description) : null,
       t.group_name ? h("span", { class: "fn-grouptag" }, t.group_name) : null),
     t.account,
-    categorySelect(t, options),
+    categoryPicker({ current: t.category, categories, aria: `Category for ${t.merchant}, ${day(t.posted)}`,
+      pick: (c) => send("PATCH", `/api/transactions/${t.id}`, { category: c }) }),
     t.amount > 0 ? h("span", { class: "fn-up" }, `+${usd2(t.amount)}`) : usd2(t.amount),
   ];
-}
-
-/** One click opens the list and picking saves (the toolkit's click-to-edit takes two clicks for a select). */
-function categorySelect(t: Txn, options: { value: string; label: string }[]): HTMLElement {
-  const sel = h("select", { class: `fn-catsel${t.category ? "" : " fn-catsel-none"}`, "aria-label": `Category for ${t.merchant}, ${day(t.posted)}` },
-    ...options.map((o) => h("option", { value: o.value, ...(o.value === (t.category ?? "") ? { selected: "" } : {}) }, o.value ? o.label : "Uncategorized"))) as HTMLSelectElement;
-  sel.addEventListener("change", async () => {
-    sel.disabled = true;
-    await send("PATCH", `/api/transactions/${t.id}`, { category: sel.value || null }).catch((e) => alert(e.message));
-    sel.disabled = false;
-    sel.blur(); // live refresh waits while a field has focus
-  });
-  return sel;
 }
 
 function rulesCard(rules: { id: number; pattern: string; category: string }[], categories: string[]): HTMLElement {

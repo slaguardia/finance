@@ -24,14 +24,17 @@ export function showTransactions(f: { category?: string; account?: string; perio
   location.hash = "#transactions";
 }
 
+/** The month opened on the chart ("2026-11"), or "" for none. Kept while the app is open. */
+let picked = "";
+
 export const SpendingView = (): View => ({
   async mount(host) {
     // The shell mounts into a scratch element and then moves its children, so re-render into a node we keep.
     const el = h("div");
     host.replaceChildren(el);
     const render = async () => {
-      const scope = store.get("fn-spend-scope", "cards"), bills = store.get("fn-spend-bills", "0") === "1", grouped = store.get("fn-spend-groups", "1") === "1";
-      const [sp, feed] = await Promise.all([api.spending(13, scope, bills, grouped), api.feed()]);
+      const scope = store.get("fn-spend-scope", "cards"), bills = store.get("fn-spend-bills", "1") === "1", grouped = store.get("fn-spend-groups", "1") === "1";
+      const [sp, feed] = await Promise.all([api.spending(13, scope, bills, grouped, picked), api.feed()]);
       if (!sp.n) return el.replaceChildren(pageHead("Spending", "Where your money goes, from every cash and card account."), spendTabs("#spending"), empty(feed));
       const full = sp.by_month.slice(0, -1), now = sp.by_month[sp.by_month.length - 1], last = full[full.length - 1];
       const avg = full.length ? full.reduce((s, m) => s + m.total, 0) / full.length : 0;
@@ -47,9 +50,8 @@ export const SpendingView = (): View => ({
             sub: `${signed(last.total - avg)} vs your average` }),
           tile({ label: "Average month", value: usd0(avg), icon: icon("coins"), tone: "yes", sub: `over the last ${full.length} months` }),
         ),
-        ledger(sp, keys, scope),
+        byMonth(sp, keys, scope, (m) => { picked = m; render(); }),
         groupsCard(sp),
-        byMonth(sp, keys),
       );
     };
     await render();
@@ -78,30 +80,35 @@ function controls(sp: Spending, scope: string, bills: boolean, grouped: boolean,
 
 /** The five biggest categories over the year get the chart colors; everything else shares the neutral one. */
 function chartKeys(sp: Spending): string[] {
-  const named = sp.categories.map((c) => c.category).filter((c) => c !== "Other" && c !== "Uncategorized");
-  return sp.categories.length > TOP ? [...named.slice(0, TOP), REST] : named;
+  const sum = new Map<string, number>();
+  for (const m of sp.by_month) for (const [k, v] of Object.entries(m.by)) sum.set(k, (sum.get(k) ?? 0) + v);
+  const all = [...sum].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([k]) => k);
+  const named = all.filter((c) => c !== "Other" && c !== "Uncategorized");
+  return all.length > TOP ? [...named.slice(0, TOP), REST] : named;
 }
 const colorOf = (keys: string[], k: string) => SERIES[(keys.includes(k) ? keys.indexOf(k) : keys.indexOf(REST)) % SERIES.length];
 
-/** Where it goes over the last twelve months: one row per category, its share as a bar, its biggest merchants. */
-function ledger(sp: Spending, keys: string[], scope: string): HTMLElement {
+/** One month's spending by category, under the chart once a month is picked: each one's share as a bar and its biggest merchants. */
+function breakdown(sp: Spending, keys: string[], scope: string): HTMLElement {
   const rows = sp.categories.filter((c) => c.category !== "Uncategorized");
   const loose = sp.categories.find((c) => c.category === "Uncategorized");
   const max = Math.max(...rows.map((c) => c.spent), 1);
-  const period = `${shortMonth(sp.year[0])} – ${shortMonth(sp.year[sp.year.length - 1])}`;
-  return section("Where it goes",
-    h("p", { class: "fn-muted fn-note" }, `The last 12 full months (${period}), biggest first. Click a category to see its transactions.`),
-    h("ol", { class: "fn-ledger" }, ...rows.map((c) => {
+  const account = scope === "all" ? "" : scope, period = sp.month;
+  const total = sp.by_month.find((m) => m.month === sp.month)?.total ?? 0;
+  return h("div", { class: "fn-breakdown" },
+    h("div", { class: "fn-breakdown-head" }, h("strong", {}, `${month(sp.month)}${sp.month === sp.months[sp.months.length - 1] ? " so far" : ""}`),
+      h("span", { class: "fn-num" }, usd0(total)), h("small", { class: "fn-muted" }, "Click a category to see its transactions.")),
+    rows.length ? h("ol", { class: "fn-ledger" }, ...rows.map((c) => {
       const b = h("button", { type: "button", class: "fn-ledger-row", style: `--c:${colorOf(keys, c.category)};--w:${(c.spent / max) * 100}%` },
         h("span", { class: "fn-ledger-name" }, h("span", { class: "fn-dot", "aria-hidden": "true" }), h("strong", {}, c.category),
           h("small", {}, c.top.map((m) => m.merchant).join(", "))),
         h("span", { class: "fn-ledger-bar", "aria-hidden": "true" }, h("i")),
-        h("span", { class: "fn-ledger-num fn-num" }, h("strong", {}, `${usd0(c.monthly)}/mo`), h("small", {}, `${usd0(c.spent)} a year, ${Math.round(c.share * 100)}%`)));
-      b.addEventListener("click", () => showTransactions({ category: c.category, account: scope === "all" ? "" : scope, period: "12m" }));
+        h("span", { class: "fn-ledger-num fn-num" }, h("strong", {}, usd0(c.spent)), h("small", {}, `${Math.round(c.share * 100)}%`)));
+      b.addEventListener("click", () => showTransactions({ category: c.category, account, period }));
       return h("li", {}, b);
-    })),
+    })) : h("p", { class: "fn-muted" }, "Nothing spent this month."),
     loose ? h("p", { class: "fn-muted fn-note fn-ledger-foot" }, `${usd0(loose.spent)} isn't sorted yet and isn't in the list. `,
-      Object.assign(h("button", { type: "button", class: "fn-linkbtn" }, "Sort it"), { onclick: () => showTransactions({ category: "__none", account: scope === "all" ? "" : scope, period: "12m" }) })) : null);
+      Object.assign(h("button", { type: "button", class: "fn-linkbtn" }, "Sort it"), { onclick: () => showTransactions({ category: "__none", account, period }) })) : null);
 }
 
 /** Transactions put in a group (a trip): what each cost in all, and where the money went. */
@@ -119,7 +126,7 @@ function groupsCard(sp: Spending): HTMLElement | string {
     })));
 }
 
-function byMonth(sp: Spending, keys: string[]): HTMLElement {
+function byMonth(sp: Spending, keys: string[], scope: string, pick: (m: string) => void): HTMLElement {
   const groups = sp.by_month.map((m) => {
     const parts: Record<string, number> = {};
     for (const [k, v] of Object.entries(m.by)) {
@@ -128,8 +135,29 @@ function byMonth(sp: Spending, keys: string[]): HTMLElement {
     }
     return { label: shortMonth(m.month), title: month(m.month), parts };
   });
-  return section("By month", h("p", { class: "fn-muted fn-note" }, "The last bar is this month so far."),
-    stackedBars(groups, keys, { format: dollars, lowerIsBetter: true }), legend(keys));
+  // The toolkit chart draws one focusable .fn-hit per month, in order; a click (or Enter) on one picks that month.
+  const chart = stackedBars(groups, keys, { format: dollars, lowerIsBetter: true, height: 380 });
+  chart.classList.add("fn-pickable");
+  const at = (e: Event) => {
+    const hit = (e.target as Element).closest(".fn-hit");
+    if (!hit) return;
+    const i = [...chart.querySelectorAll(".fn-hit")].indexOf(hit);
+    if (sp.by_month[i]) pick(sp.by_month[i].month === sp.month ? "" : sp.by_month[i].month);
+  };
+  chart.addEventListener("click", at);
+  chart.addEventListener("keydown", (e) => { if ((e as KeyboardEvent).key === "Enter") at(e); });
+  const card = section("By month", h("p", { class: "fn-muted fn-note" }, sp.month
+    ? `${month(sp.month)} is open below. Click another month, or the same one again to close it.`
+    : "Click a month to see where its money went. The last bar is this month so far."),
+    chart, legend(keys), sp.month ? breakdown(sp, keys, scope) : null);
+  if (sp.month) {
+    const i = sp.by_month.findIndex((m) => m.month === sp.month);
+      // Mark the open month's column; the chart redraws on resize, so mark it again after each draw.
+    const mark = () => chart.querySelectorAll(".fn-hit").forEach((g, j) => g.classList.toggle("fn-hit-on", j === i));
+    new MutationObserver(mark).observe(chart, { childList: true, subtree: false });
+    mark();
+  }
+  return card;
 }
 
 function empty(feed: Feed): HTMLElement {

@@ -483,7 +483,7 @@ export function createApp() {
     res.json({ ok: true, updated: n });
   }));
   app.get("/api/spending", (req, res) => res.json(spending(Math.min(Math.max(Number(req.query.months) || 6, 2), 24),
-    String(req.query.scope ?? "all"), req.query.bills !== "0", req.query.groups !== "0")));
+    String(req.query.scope ?? "all"), req.query.bills !== "0", req.query.groups !== "0", String(req.query.month ?? ""))));
   app.get("/api/rules", (_req, res) => res.json({ rules: db().prepare("SELECT * FROM category_rules ORDER BY category, pattern").all() }));
   app.post("/api/rules", wrap((req, res) => {
     const pattern = String(need(req.body.pattern, "pattern")).trim(), category = String(need(req.body.category, "category")).trim().slice(0, 40);

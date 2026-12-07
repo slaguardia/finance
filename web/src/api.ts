@@ -44,7 +44,7 @@ export type Spending = {
   repeating: { merchant: string; typical: number; months: number; last: string; category: string | null; in_budget: boolean }[];
   /** The last twelve full months by category, biggest first. */
   categories: { category: string; spent: number; monthly: number; share: number; top: { merchant: string; spent: number }[] }[];
-  year: string[]; scope: string; bills: boolean; grouped: boolean;
+  year: string[]; month: string; scope: string; bills: boolean; grouped: boolean;
   groups: { name: string; count: number; spent: number; from: string; to: string; top: { category: string; spent: number }[] }[]; accounts: { id: string; name: string; kind: string }[];
   n: number; uncategorized: number | null; since: string | null; latest: string | null;
 };
@@ -81,8 +81,8 @@ export const api = {
   keys: () => get<{ keys: AccessKey[] }>("/api/keys").then((d) => d.keys),
   backlog: () => get<{ backlog: BacklogItem[] }>("/api/backlog").then((d) => d.backlog),
   feed: () => get<Feed>("/api/feed"),
-  spending: (months = 6, scope = "all", bills = true, groups = true) =>
-    get<Spending>(`/api/spending?${new URLSearchParams({ months: String(months), scope, bills: bills ? "1" : "0", groups: groups ? "1" : "0" })}`),
+  spending: (months = 6, scope = "all", bills = true, groups = true, month = "") =>
+    get<Spending>(`/api/spending?${new URLSearchParams({ months: String(months), scope, bills: bills ? "1" : "0", groups: groups ? "1" : "0", month })}`),
   transactions: (q: Record<string, string> = {}) =>
     get<{ transactions: Txn[]; categories: string[]; groups: string[]; summary: { count: number; out: number; in: number } }>(`/api/transactions?${new URLSearchParams(q)}`),
   deposits: () => get<{ deposits: Deposit[] }>("/api/income/deposits").then((d) => d.deposits),
