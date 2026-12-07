@@ -244,3 +244,11 @@ a.fn-stmt:hover { filter: brightness(1.25); }
   .fn-group { grid-template-columns: minmax(0, 1fr) auto; }
   .fn-group-cats { grid-column: 1 / -1; grid-row: 2; }
 }
+/* a transaction's category: reads as text, one click opens the list */
+.fn-catsel { appearance: none; -webkit-appearance: none; max-width: 15em; padding: 5px 26px 5px 9px; margin-left: -9px; border: 1px solid transparent; border-radius: 9px;
+  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2.5' stroke-linecap='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 8px center;
+  color: var(--fg); font: inherit; font-size: 14px; cursor: pointer; }
+.fn-catsel:hover { border-color: var(--border); background-color: var(--bg); }
+.fn-catsel:focus-visible { outline: none; border-color: var(--accent); }
+.fn-catsel option { background: var(--card); color: var(--fg); }
+.fn-catsel-none { color: var(--maybe); }

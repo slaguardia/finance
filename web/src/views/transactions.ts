@@ -1,6 +1,6 @@
 // Spending → Transactions: find any transaction and fix its category, one at a time or many at once.
 import type { View } from "@brainbot/web-toolkit/shell";
-import { editable, muted, pageHead, removeBtn, section } from "@brainbot/web-toolkit/soft";
+import { muted, pageHead, removeBtn, section } from "@brainbot/web-toolkit/soft";
 import { button, table } from "@brainbot/web-toolkit/components";
 import { api, send, type Txn } from "../api";
 import { day, h, todayIso, usd0, usd2 } from "../fmt";
@@ -138,10 +138,22 @@ function txnRow(t: Txn, categories: string[]): (string | Node)[] {
     h("div", { class: "fn-desc" }, h("strong", {}, t.merchant), t.merchant !== t.description ? h("small", { class: "fn-muted" }, t.description) : null,
       t.group_name ? h("span", { class: "fn-grouptag" }, t.group_name) : null),
     t.account,
-    editable({ value: t.category ?? "", display: t.category ?? "Uncategorized", type: "select", options, missing: !t.category,
-      save: (v) => send("PATCH", `/api/transactions/${t.id}`, { category: v || null }) }),
+    categorySelect(t, options),
     t.amount > 0 ? h("span", { class: "fn-up" }, `+${usd2(t.amount)}`) : usd2(t.amount),
   ];
+}
+
+/** One click opens the list and picking saves (the toolkit's click-to-edit takes two clicks for a select). */
+function categorySelect(t: Txn, options: { value: string; label: string }[]): HTMLElement {
+  const sel = h("select", { class: `fn-catsel${t.category ? "" : " fn-catsel-none"}`, "aria-label": `Category for ${t.merchant}, ${day(t.posted)}` },
+    ...options.map((o) => h("option", { value: o.value, ...(o.value === (t.category ?? "") ? { selected: "" } : {}) }, o.value ? o.label : "Uncategorized"))) as HTMLSelectElement;
+  sel.addEventListener("change", async () => {
+    sel.disabled = true;
+    await send("PATCH", `/api/transactions/${t.id}`, { category: sel.value || null }).catch((e) => alert(e.message));
+    sel.disabled = false;
+    sel.blur(); // live refresh waits while a field has focus
+  });
+  return sel;
 }
 
 function rulesCard(rules: { id: number; pattern: string; category: string }[], categories: string[]): HTMLElement {
