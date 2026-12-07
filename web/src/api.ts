@@ -24,7 +24,7 @@ export type AccessKey = { id: string; label: string; created_at: string; last_us
 export type BacklogItem = { id: number; title: string; details: string | null; status: "open" | "done"; source: "dashboard" | "claude"; created_at: string; done_at: string | null };
 export type FeedAccount = { feed_id: string; name: string; org: string | null; account_id: string | null; ignored: number; balance: number | null; balance_date: string | null; error: string | null };
 export type BankKind = "bank" | "loan" | "investment";
-export type FeedBank = { item_id: string; institution: string; kind: BankKind; added_at: string; history_done: boolean; error: string | null; sign_in: boolean };
+export type FeedBank = { item_id: string; institution: string; kind: BankKind; added_at: string; history_done: boolean; error: string | null; sign_in: boolean; logo: boolean; color: string | null };
 export type Feed = {
   ready: boolean; connected: boolean; connected_at: string | null; last_sync_at: string | null; last_error: string | null;
   connections_used: number; connections_free: number; banks: FeedBank[]; accounts: FeedAccount[];

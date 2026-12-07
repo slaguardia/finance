@@ -16,6 +16,8 @@ export type BankKind = "bank" | "loan" | "investment";
 type Item = {
   item_id: string; access_token: string; institution: string; kind: BankKind; added_at: string;
   cursor: string; history_done: boolean; accounts: string[]; error: string | null; sign_in?: boolean;
+  /** The bank's logo (base64 PNG) and brand color from Plaid, looked up once. */
+  logo?: string | null; color?: string | null; branded?: boolean;
 };
 type Conn = {
   client_id: string; secret: string; saved_at: string; linked: number; items: Item[];
@@ -63,7 +65,8 @@ export function feedStatus() {
   return {
     ready: !!c, connected: !!c?.items.length, connected_at: c?.saved_at ?? null, last_sync_at: c?.last_sync_at ?? null, last_error: c?.last_error ?? null,
     connections_used: c?.linked ?? 0, connections_free: FREE_CONNECTIONS,
-    banks: (c?.items ?? []).map(({ item_id, institution, kind, added_at, history_done, error, sign_in }) => ({ item_id, institution, kind, added_at, history_done, error, sign_in: !!sign_in })),
+    banks: (c?.items ?? []).map(({ item_id, institution, kind, added_at, history_done, error, sign_in, logo, color }) =>
+      ({ item_id, institution, kind, added_at, history_done, error, sign_in: !!sign_in, logo: !!logo, color: color ?? null })),
     accounts: db().prepare("SELECT * FROM feed_accounts ORDER BY org, name").all(),
   };
 }
@@ -148,6 +151,25 @@ function need(): Conn {
   return c;
 }
 
+/** Look up a bank's logo and brand color once (both free Plaid calls; many banks have neither). */
+async function brand(c: Conn, item: Item) {
+  if (item.branded) return;
+  const { item: it } = await plaid<{ item: { institution_id: string | null } }>(c, "/item/get", { access_token: item.access_token });
+  if (it.institution_id) {
+    const { institution: inst } = await plaid<{ institution: { logo?: string | null; primary_color?: string | null } }>(c, "/institutions/get_by_id",
+      { institution_id: it.institution_id, country_codes: ["US"], options: { include_optional_metadata: true } });
+    item.logo = inst.logo || null;
+    item.color = /^#[0-9a-f]{6}$/i.test(inst.primary_color ?? "") ? inst.primary_color! : null;
+  }
+  item.branded = true;
+}
+
+/** A linked bank's logo as PNG bytes, or null. */
+export function bankLogo(item_id: string): Buffer | null {
+  const logo = load()?.items.find((i) => i.item_id === item_id)?.logo;
+  return logo ? Buffer.from(logo, "base64") : null;
+}
+
 /** Pull balances for every bank, and new transactions for banks and cards. */
 export async function sync(opts: { force?: boolean } = {}): Promise<{ balances: number; transactions: number; errors: string[] }> {
   const c = need();
@@ -159,6 +181,7 @@ export async function sync(opts: { force?: boolean } = {}): Promise<{ balances: 
   let balances = 0, transactions = 0;
   const errors: string[] = [];
   for (const item of c.items) {
+    await brand(c, item).catch(() => {}); // a missing logo never fails the sync
     try {
       const accounts = (await plaid<{ accounts: PlaidAccount[] }>(c, "/accounts/get", { access_token: item.access_token })).accounts;
       item.accounts = accounts.map((a) => a.account_id);

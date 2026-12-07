@@ -14,6 +14,15 @@ const KINDS: { value: BankKind; label: string; examples: string; brings: string;
 ];
 const kindOf = (k: BankKind) => KINDS.find((x) => x.value === k) ?? KINDS[0];
 const initials = (s: string) => s.split(/[\s-]+/).filter((w) => /^[a-z]/i.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
+/** "Univest - Personal" → "Univest": the name people call the bank. */
+const shortName = (s: string) => s.split(" - ")[0];
+const bankColor = (b: FeedBank) => b.color && /^#[0-9a-f]{6}$/i.test(b.color) ? `--bank:${b.color};` : "";
+
+/** The bank's own logo from Plaid on a light plate, or its initials in its brand color. */
+function mark(b: FeedBank): HTMLElement {
+  return h("span", { class: `fn-mark${b.logo ? " fn-mark-logo" : ""}`, "aria-hidden": "true" },
+    b.logo ? h("img", { src: `/api/feed/banks/${encodeURIComponent(b.item_id)}/logo`, alt: "", loading: "lazy" }) : initials(shortName(b.institution)));
+}
 
 /** Everything below the page head: setup until the keys are saved, then the banks. */
 export function bankFeed(feed: Feed, accounts: Account[]): HTMLElement[] {
@@ -33,8 +42,8 @@ function slots(feed: Feed): HTMLElement {
   const removed = Math.max(0, feed.connections_used - feed.banks.length);
   const free = Math.max(0, feed.connections_free - feed.connections_used);
   let i = 0;
-  const slot = (cls: string, title: string, body: Node | string = "") =>
-    h("li", { class: `fn-slot ${cls}`, title, style: `--i:${i++}` }, body, h("span", { class: "fn-sr" }, title));
+  const slot = (cls: string, title: string, body: (Node | string)[] = [], style = "") =>
+    h("li", { class: `fn-slot ${cls}`, title, style: `--i:${i++};${style}` }, ...body, h("span", { class: "fn-sr" }, title));
   const sync = button({ label: "Sync now", onClick: async () => {
     sync.disabled = true;
     try { await send("POST", "/api/feed/sync"); } catch (e) { alert((e as Error).message); sync.disabled = false; }
@@ -48,7 +57,7 @@ function slots(feed: Feed): HTMLElement {
         h("small", { class: "fn-muted" }, feed.last_sync_at ? `Synced ${day(feed.last_sync_at)}` : "Not synced yet", h("br"), "Syncs once a day"), sync) : null),
     feed.last_error ? h("p", { class: "fn-warn" }, feed.last_error) : null,
     h("ul", { class: "fn-slots", "aria-label": "Plaid connections" },
-      ...feed.banks.map((b) => slot(`fn-slot-on fn-tone-${kindOf(b.kind).tone}`, b.institution, h("span", { class: "fn-avatar", "aria-hidden": "true" }, initials(b.institution)))),
+      ...feed.banks.map((b) => slot("fn-slot-on", b.institution, [mark(b), h("span", { class: "fn-slot-name", "aria-hidden": "true" }, shortName(b.institution))], bankColor(b))),
       ...Array.from({ length: removed }, () => slot("fn-slot-gone", "Used by a bank you removed")),
       ...Array.from({ length: free }, () => slot("fn-slot-free", "Free"))));
 }
@@ -61,9 +70,9 @@ function bankCard(b: FeedBank, rows: FeedAccount[], accounts: Account[]): HTMLEl
     : !b.history_done ? h("span", {}, "Gathering history, it comes in on its own")
     : h("span", {}, `Linked ${day(b.added_at)}`);
   const loose = rows.filter((f) => !f.account_id && !f.ignored).length;
-  return h("section", { class: `fn-card fn-bank fn-tone-${k.tone}` },
+  return h("section", { class: "fn-card fn-bank", style: bankColor(b) },
     h("div", { class: "fn-bank-head" },
-      h("span", { class: "fn-avatar", "aria-hidden": "true" }, initials(b.institution)),
+      mark(b),
       h("div", { class: "fn-bank-name" },
         h("h2", {}, b.institution),
         h("small", {}, h("span", {}, k.brings), status)),

@@ -13,7 +13,7 @@ import { zip } from "./zip";
 import { handleMcp } from "./mcp";
 import { createKey, listKeys, revokeKey } from "./keys";
 import { addBacklog, listBacklog, removeBacklog, updateBacklog } from "./backlog";
-import { addBank, disconnect, feedStatus, feedSummary, FeedError, linkToken, removeBank, rereadHistory, saveKeys, scheduleFeedSync, sync, type BankKind } from "./feed";
+import { addBank, bankLogo, disconnect, feedStatus, feedSummary, FeedError, linkToken, removeBank, rereadHistory, saveKeys, scheduleFeedSync, sync, type BankKind } from "./feed";
 import { addTransactions, categorize, CATEGORIES } from "./transactions";
 
 const usd = (n: number | null | undefined) =>
@@ -381,6 +381,11 @@ export function createApp() {
     changed(`Linked ${name || "a bank"} to the bank feed. ${feedSummary(r)}`);
     res.json({ ...r, ...feedStatus() });
   }));
+  app.get("/api/feed/banks/:item_id/logo", (req, res) => {
+    const png = bankLogo(req.params.item_id);
+    if (!png) return res.status(404).end();
+    res.type("png").set("Cache-Control", "private, max-age=86400").send(png);
+  });
   app.delete("/api/feed/banks/:item_id", wrap(async (req, res) => {
     const name = await feed(removeBank(req.params.item_id));
     changed(`Removed ${name} from the bank feed`);

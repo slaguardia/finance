@@ -134,8 +134,19 @@ a.fn-stmt:hover { filter: brightness(1.25); }
 .fn-plaid-head p { margin: 0; font-size: 13.5px; }
 .fn-plaid-sync { display: flex; align-items: center; gap: 12px; text-align: right; line-height: 1.45; }
 .fn-slots { list-style: none; display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 8px; margin: 18px 0 0; padding: 0; }
-.fn-slot { height: 52px; border-radius: 13px; display: grid; }
-.fn-slot .fn-avatar { width: auto; height: auto; border-radius: inherit; font-size: 14px; }
+.fn-slot { height: 76px; border-radius: 14px; min-width: 0; }
+.fn-slot-on { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 6px;
+  background: color-mix(in srgb, var(--bank, var(--accent)) 16%, var(--bg)); border: 1px solid color-mix(in srgb, var(--bank, var(--accent)) 40%, transparent); }
+.fn-slot .fn-mark { width: 28px; height: 28px; border-radius: 8px; font-size: 11px; }
+.fn-slot .fn-mark-logo { padding: 3px; }
+.fn-slot-name { max-width: 100%; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere;
+  text-align: center; font-size: 11.5px; line-height: 1.2; font-weight: 600; color: var(--fg-muted); }
+/* a bank's mark: Plaid's logo on a light plate, or initials in the bank's color */
+.fn-mark { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 12px; overflow: hidden;
+  font-size: 14px; font-weight: 750; color: color-mix(in srgb, var(--bank, var(--accent)) 50%, var(--fg));
+  background: color-mix(in srgb, var(--bank, var(--accent)) 22%, transparent); }
+.fn-mark-logo { background: var(--fg); padding: 5px; }
+.fn-mark-logo img { display: block; width: 100%; height: 100%; object-fit: contain; border-radius: 5px; }
 .fn-slot-free { border: 1.5px dashed var(--border); }
 .fn-slot-gone { background: repeating-linear-gradient(135deg, var(--hairline) 0 5px, transparent 5px 10px); border: 1.5px solid var(--hairline); }
 .tk-enter .fn-slot-on { animation: tk-pop 420ms var(--ease) backwards; animation-delay: calc(160ms + var(--i) * 50ms); }
@@ -172,8 +183,10 @@ a.fn-stmt:hover { filter: brightness(1.25); }
 .fn-auto[open] summary { margin-bottom: 14px; }
 @media (max-width: 760px) {
   .fn-slots { gap: 5px; }
-  .fn-slot { height: 38px; border-radius: 10px; }
-  .fn-slot .fn-avatar { font-size: 11px; }
+  .fn-slot { height: 42px; border-radius: 10px; }
+  .fn-slot-on { padding: 4px; }
+  .fn-slot-name { display: none; }
+  .fn-slot .fn-mark { width: 26px; height: 26px; }
   .fn-plaid-sync { width: 100%; justify-content: space-between; text-align: left; }
   .fn-bank-acct { grid-template-columns: minmax(0, 1fr) auto; }
   .fn-bank-acct .fn-input { grid-column: 1 / -1; }
