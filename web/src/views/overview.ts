@@ -26,7 +26,7 @@ export const OverviewView = (): View => ({
     const takeaway = nw
       ? `You're worth ${usd0(nw.value)}${nw.change != null ? `, ${nw.change >= 0 ? "up" : "down"} ${usd0(Math.abs(nw.change))} since ${month(nw.prev_as_of!)}` : ""}. ` +
         `Fixed bills take ${pct(b.fixed_share)} of take-home, so ${usd0(b.left_over)} a month is yours to save or spend.`
-      : "No balances yet. Log some on the Accounts page or send Claude a statement.";
+      : "No balances yet. Log some on Accounts → Log by hand, or send Claude a statement.";
 
     const cardGroups = groupCards(cards);
 

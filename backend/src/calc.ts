@@ -171,7 +171,7 @@ export function gaps() {
     if (feed.last_error) out.push(`Bank feed: ${feed.last_error}`);
     else if (!feed.last_sync_at || days(feed.last_sync_at.slice(0, 10), today()) > 3) out.push(`Bank feed hasn't synced since ${feed.last_sync_at?.slice(0, 10) ?? "it was connected"}`);
     const loose = (feed.accounts as { account_id: string | null; ignored: number }[]).filter((f) => !f.account_id && !f.ignored).length;
-    if (loose) out.push(`${loose} bank feed account${loose === 1 ? " isn't" : "s aren't"} matched to an account yet (Accounts page)`);
+    if (loose) out.push(`${loose} bank feed account${loose === 1 ? " isn't" : "s aren't"} matched to an account yet (Accounts → Linked banks)`);
   }
   return out;
 }

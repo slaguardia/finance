@@ -31,8 +31,8 @@ is stored and backed up. Every change goes in an activity log.
 Statements are optional once the bank feed is on. It connects through
 [Plaid](https://plaid.com/) (read-only; Plaid's free Trial plan covers 10 bank
 connections, and removing one doesn't give it back): you sign up for a Plaid
-developer account, paste its client ID and Production secret on the Accounts
-page, add each bank through Plaid Link (bank or card, student loan, or
+developer account, paste its client ID and Production secret on Accounts →
+Linked banks, add each bank through Plaid Link (bank or card, student loan, or
 retirement/investment account), and match each feed account to one of yours.
 Once a day the app logs each matched account's balance (one point per month,
 the latest wins, and a balance typed or filed from a statement that day wins

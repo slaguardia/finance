@@ -169,7 +169,7 @@ export async function sync(opts: { force?: boolean } = {}): Promise<{ balances: 
     } catch (e) {
       if (!(e instanceof FeedError)) throw e;
       item.sign_in = !!e.code && SIGN_IN.has(e.code);
-      item.error = item.sign_in ? `${item.institution} needs you to sign in again (Accounts page, Bank feed).` : `${item.institution}: ${e.message}`;
+      item.error = item.sign_in ? `${item.institution} needs you to sign in again (Accounts → Linked banks).` : `${item.institution}: ${e.message}`;
       errors.push(item.error);
     }
     // The accounts table flags only what the owner can fix: a bank that wants a fresh sign-in.

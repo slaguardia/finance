@@ -1,77 +1,130 @@
-// The bank feed card on the Accounts page: save the Plaid keys, link banks
-// through Plaid Link, match each feed account to one of ours, sync, remove.
-import { button, table } from "@brainbot/web-toolkit/components";
-import { muted, removeBtn, section } from "@brainbot/web-toolkit/soft";
-import { send, type Account, type BankKind, type Feed, type FeedBank } from "../api";
+// The Linked banks page (Accounts → Linked banks): save the Plaid keys, then one card per
+// bank with its accounts to match, the ten free connections as slots, and adding a bank.
+import { button } from "@brainbot/web-toolkit/components";
+import { removeBtn } from "@brainbot/web-toolkit/soft";
+import { send, type Account, type BankKind, type Feed, type FeedAccount, type FeedBank } from "../api";
 import { day, h, usd2 } from "../fmt";
 import { icon } from "../icons";
 
 const DASHBOARD = "https://dashboard.plaid.com/signup";
-const KINDS: { value: BankKind; label: string; brings: string }[] = [
-  { value: "bank", label: "Bank account or credit card", brings: "Balances and transactions" },
-  { value: "loan", label: "Student loan", brings: "Balances" },
-  { value: "investment", label: "Retirement, HSA or investment account", brings: "Balances" },
+const KINDS: { value: BankKind; label: string; examples: string; brings: string; icon: string; tone: string }[] = [
+  { value: "bank", label: "Bank account or credit card", examples: "Checking, savings and cards", brings: "Balances and transactions", icon: "wallet", tone: "yes" },
+  { value: "loan", label: "Student loan", examples: "Federal or private loans", brings: "Balances", icon: "down", tone: "no" },
+  { value: "investment", label: "Retirement, HSA or investments", examples: "401(k), IRA, HSA, brokerage", brings: "Balances", icon: "piggy", tone: "accent" },
 ];
+const kindOf = (k: BankKind) => KINDS.find((x) => x.value === k) ?? KINDS[0];
+const initials = (s: string) => s.split(/[\s-]+/).filter((w) => /^[a-z]/i.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
 
-export function feedCard(feed: Feed, accounts: Account[]): HTMLElement {
-  const title = h("span", {}, icon("bolt", 16), " Bank feed");
-  if (!feed.ready) return section(title,
-    h("p", { class: "fn-muted fn-note" }, "Pulls every balance and transaction once a day through Plaid, so you don't download statements. " +
-      "It's read-only: this app never sees your bank passwords, and you can cut a bank off any time. Plaid's free plan covers 10 bank connections."),
-    h("ol", { class: "fn-steps" },
-      h("li", {}, "Sign up at the ", h("a", { href: DASHBOARD, target: "_blank", rel: "noopener" }, "Plaid Dashboard"), " (it's free)."),
-      h("li", {}, "Under Developers → Keys, copy your client ID and the Production secret."),
-      h("li", {}, "Paste both here, then add each bank. Do it from a computer: some banks open their sign-in in a pop-up.")),
-    keysForm());
+/** Everything below the page head: setup until the keys are saved, then the banks. */
+export function bankFeed(feed: Feed, accounts: Account[]): HTMLElement[] {
+  if (!feed.ready) return [setup()];
+  const left = feed.connections_free - feed.connections_used;
+  return [
+    slots(feed),
+    ...feed.banks.map((b) => bankCard(b, feed.accounts.filter((f) => f.org === b.institution), accounts)),
+    left > 0 ? addBank(left) : h("section", { class: "fn-card" }, h("h2", {}, "Add a bank"),
+      h("p", { class: "fn-muted" }, "All ten free connections are used. Another bank needs a paid Plaid plan; until then, log its balances by hand.")),
+    turnOff(),
+  ];
+}
 
-  const loose = feed.accounts.filter((f) => !f.account_id && !f.ignored).length;
+/** The ten free connections as slots: one per linked bank, hatched for a removed one, dashed for free. */
+function slots(feed: Feed): HTMLElement {
+  const removed = Math.max(0, feed.connections_used - feed.banks.length);
+  const free = Math.max(0, feed.connections_free - feed.connections_used);
+  let i = 0;
+  const slot = (cls: string, title: string, body: Node | string = "") =>
+    h("li", { class: `fn-slot ${cls}`, title, style: `--i:${i++}` }, body, h("span", { class: "fn-sr" }, title));
   const sync = button({ label: "Sync now", onClick: async () => {
     sync.disabled = true;
     try { await send("POST", "/api/feed/sync"); } catch (e) { alert((e as Error).message); sync.disabled = false; }
   } });
+  return h("section", { class: "fn-card fn-plaid" },
+    h("div", { class: "fn-plaid-head" },
+      h("div", {},
+        h("h2", {}, `${feed.connections_used} of ${feed.connections_free} connections used`),
+        h("p", { class: "fn-muted" }, "Plaid's free plan gives you ten, ever. Removing a bank doesn't give its connection back, so when one stops syncing, use Sign in again.")),
+      feed.connected ? h("div", { class: "fn-plaid-sync" },
+        h("small", { class: "fn-muted" }, feed.last_sync_at ? `Synced ${day(feed.last_sync_at)}` : "Not synced yet", h("br"), "Syncs once a day"), sync) : null),
+    feed.last_error ? h("p", { class: "fn-warn" }, feed.last_error) : null,
+    h("ul", { class: "fn-slots", "aria-label": "Plaid connections" },
+      ...feed.banks.map((b) => slot(`fn-slot-on fn-tone-${kindOf(b.kind).tone}`, b.institution, h("span", { class: "fn-avatar", "aria-hidden": "true" }, initials(b.institution)))),
+      ...Array.from({ length: removed }, () => slot("fn-slot-gone", "Used by a bank you removed")),
+      ...Array.from({ length: free }, () => slot("fn-slot-free", "Free"))));
+}
+
+/** One linked bank: what it brings, how it's doing, and each of its accounts to match. */
+function bankCard(b: FeedBank, rows: FeedAccount[], accounts: Account[]): HTMLElement {
+  const k = kindOf(b.kind);
+  const status = b.sign_in ? h("span", { class: "fn-pill fn-pill-maybe fn-pill-sm", title: b.error ?? "" }, "Needs sign-in")
+    : b.error ? h("span", { class: "fn-pill fn-pill-maybe fn-pill-sm", title: b.error }, "Didn't sync")
+    : !b.history_done ? h("span", {}, "Gathering history, it comes in on its own")
+    : h("span", {}, `Linked ${day(b.added_at)}`);
+  const loose = rows.filter((f) => !f.account_id && !f.ignored).length;
+  return h("section", { class: `fn-card fn-bank fn-tone-${k.tone}` },
+    h("div", { class: "fn-bank-head" },
+      h("span", { class: "fn-avatar", "aria-hidden": "true" }, initials(b.institution)),
+      h("div", { class: "fn-bank-name" },
+        h("h2", {}, b.institution),
+        h("small", {}, h("span", {}, k.brings), status)),
+      removeBtn(`${b.institution} (its connection doesn't come back)`, () => send("DELETE", `/api/feed/banks/${encodeURIComponent(b.item_id)}`))),
+    b.sign_in ? h("div", { class: "fn-signin" },
+      h("span", {}, `${b.institution} wants you to sign in again before it shares anything new. This keeps the same connection.`),
+      button({ label: "Sign in again", variant: "primary", onClick: () => openLink(b.kind, b.item_id) })) : null,
+    loose ? h("p", { class: "fn-bank-hint" }, `Pick which of your accounts ${loose === 1 ? "this one is" : "these are"}, or choose Don't track this. A matched account brings in up to two years of history on the next sync.`) : null,
+    rows.length ? h("div", { class: "fn-bank-accts" }, ...rows.map((f) => acctRow(f, accounts)))
+      : h("p", { class: "fn-bank-hint" }, "Plaid hasn't reported any accounts here yet. They usually show up within a minute; Sync now checks again."));
+}
+
+function acctRow(f: FeedAccount, accounts: Account[]): HTMLElement {
+  const loose = !f.account_id && !f.ignored;
+  return h("div", { class: `fn-bank-acct${f.ignored ? " fn-off" : ""}` },
+    h("div", { class: "fn-desc" }, h("strong", {}, f.name),
+      loose ? h("span", { class: "fn-pill fn-pill-maybe fn-pill-sm" }, "Not matched") : null,
+      f.error ? h("span", { class: "fn-pill fn-pill-maybe fn-pill-sm", title: f.error }, "Needs sign-in") : null),
+    h("span", { class: "fn-num fn-bank-bal" }, f.balance == null ? "—" : usd2(f.balance),
+      f.balance_date ? h("small", { class: "fn-muted" }, day(f.balance_date)) : null),
+    matchSelect(f.feed_id, f.account_id, !!f.ignored, accounts));
+}
+
+/** Pick what's being added (it decides which banks Plaid lists), then open Plaid. */
+function addBank(left: number): HTMLElement {
+  let kind: BankKind = "bank";
+  const choices = h("div", { class: "fn-kinds", role: "radiogroup", "aria-label": "What are you adding?" },
+    ...KINDS.map((k, i) => {
+      const input = h("input", { type: "radio", name: "fn-kind", value: k.value, ...(i === 0 ? { checked: "" } : {}) });
+      input.addEventListener("change", () => { kind = k.value; });
+      return h("label", { class: `fn-kind fn-tone-${k.tone}` }, input,
+        h("span", { class: "fn-chip", "aria-hidden": "true" }, icon(k.icon, 18)),
+        h("strong", {}, k.label), h("small", {}, `${k.examples}. Brings in ${k.brings.toLowerCase()}.`));
+    }));
+  return h("section", { class: "fn-card" },
+    h("h2", {}, icon("plus", 16), " Add a bank"),
+    h("p", { class: "fn-muted fn-note" }, `Plaid opens a window where you find your bank and sign in; this app never sees the password. Use a computer, since some banks sign in through a pop-up. ${left} connection${left === 1 ? "" : "s"} left.`),
+    choices,
+    button({ label: "Add a bank", variant: "primary", onClick: () => openLink(kind) }));
+}
+
+function turnOff(): HTMLElement {
   const off = button({ label: "Disconnect", variant: "danger", onClick: () => {
-    if (!confirm("Disconnect the bank feed? Every bank is unlinked at Plaid and the keys are forgotten. Nothing already logged is removed. Plaid's free connections you've used don't come back.")) return;
+    if (!confirm("Turn off the bank feed? Every bank is unlinked at Plaid and the keys are forgotten. Nothing already logged is removed, and the connections you've used don't come back.")) return;
     send("DELETE", "/api/feed").catch((e) => alert(e.message));
   } });
-  const left = feed.connections_free - feed.connections_used;
-  return section(title,
-    h("p", { class: "fn-muted fn-note" },
-      feed.connected ? `Last synced ${feed.last_sync_at ? day(feed.last_sync_at) : "never"} · syncs once a day. ` : "Keys saved. Add your first bank below. ",
-      `${feed.connections_used} of Plaid's ${feed.connections_free} free connections used; removing a bank doesn't give its connection back.`,
-      loose ? ` ${loose} account${loose === 1 ? " isn't" : "s aren't"} matched yet: pick what each one is below, then Sync now to pull its history.` : ""),
-    feed.last_error ? h("p", { class: "fn-warn" }, feed.last_error) : null,
-    feed.banks.length ? table({ columns: ["Bank", "Brings in", "", ""], rows: feed.banks.map(bankRow) }) : null,
-    left > 0 ? addBank() : h("p", { class: "fn-muted fn-note" }, "All free connections are used. Another bank needs a paid Plaid plan."),
-    feed.accounts.length ? table({
-      columns: ["At the bank", "Balance", "Is this account", ""],
-      rows: feed.accounts.map((f) => [
-        h("div", { class: "fn-desc" }, h("strong", {}, f.name), f.org ? h("small", { class: "fn-muted" }, f.org) : null),
-        h("span", { class: "fn-num" }, `${usd2(f.balance)}${f.balance_date ? ` · ${day(f.balance_date)}` : ""}`),
-        matchSelect(f.feed_id, f.account_id, !!f.ignored, accounts),
-        f.error ? h("span", { class: "fn-pill fn-pill-maybe fn-pill-sm", title: f.error }, "Needs sign-in") : "",
-      ]),
-    }) : feed.connected ? muted("Plaid hasn't reported any accounts yet. Sync now to check again.") : null,
-    feed.connected ? h("div", { class: "fn-row" }, sync, off) : h("div", { class: "fn-row" }, off));
+  return h("section", { class: "fn-card fn-turnoff" },
+    h("div", {}, h("h2", {}, "Turn off the bank feed"),
+      h("p", { class: "fn-muted" }, "Unlinks every bank at Plaid and forgets the keys. Balances and transactions already logged stay.")),
+    off);
 }
 
-function bankRow(b: FeedBank): (string | Node)[] {
-  const status = b.sign_in
-    ? h("span", { class: "fn-row" }, h("span", { class: "fn-pill fn-pill-maybe fn-pill-sm", title: b.error ?? "" }, "Needs sign-in"),
-        button({ label: "Sign in again", onClick: () => openLink(b.kind, b.item_id) }))
-    : b.error ? h("span", { class: "fn-pill fn-pill-maybe fn-pill-sm", title: b.error }, "Didn't sync")
-    : !b.history_done ? muted("Plaid is still gathering its history; it comes in on its own") : "";
-  return [
-    h("strong", {}, b.institution),
-    KINDS.find((k) => k.value === b.kind)?.brings ?? "",
-    status,
-    removeBtn(`${b.institution} from the bank feed (its connection doesn't come back)`, () => send("DELETE", `/api/feed/banks/${encodeURIComponent(b.item_id)}`)),
-  ];
-}
-
-function addBank(): HTMLElement {
-  const kind = h("select", { class: "fn-input", "aria-label": "What are you adding?" }, ...KINDS.map((k) => h("option", { value: k.value }, k.label)));
-  const go = button({ label: "Add a bank", variant: "primary", onClick: () => openLink(kind.value as BankKind) });
-  return h("div", { class: "fn-copyrow" }, kind, go);
+function setup(): HTMLElement {
+  return h("section", { class: "fn-card" },
+    h("h2", {}, icon("bolt", 16), " Set up the bank feed"),
+    h("p", { class: "fn-muted fn-note" }, "Plaid brings in every balance and transaction once a day, so you don't download statements. It's read-only: this app never sees your bank passwords, and you can unlink a bank any time."),
+    h("ol", { class: "fn-steps" },
+      h("li", {}, "Sign up at the ", h("a", { href: DASHBOARD, target: "_blank", rel: "noopener" }, "Plaid Dashboard"), ". New accounts get the free plan, which covers ten banks."),
+      h("li", {}, "On the Keys page, request Production access and wait for Plaid to approve it."),
+      h("li", {}, "Copy your client ID and the Production secret, and paste them here.")),
+    keysForm());
 }
 
 function keysForm(): HTMLElement {
@@ -119,7 +172,7 @@ async function openLink(kind: BankKind, item_id?: string): Promise<void> {
 
 /** What a feed account is: one of ours, or not tracked. */
 function matchSelect(feedId: string, current: string | null, ignored: boolean, accounts: Account[]): HTMLElement {
-  const sel = h("select", { class: "fn-input", "aria-label": "Match to account" },
+  const sel = h("select", { class: "fn-input", "aria-label": "Which of your accounts is this?" },
     h("option", { value: "" }, "Pick an account…"), h("option", { value: "__ignore" }, "Don't track this"),
     ...accounts.filter((a) => !a.closed).map((a) => h("option", { value: a.id }, `${a.name}${a.last4 ? ` ••${a.last4}` : ""}`)));
   sel.value = ignored ? "__ignore" : current ?? "";

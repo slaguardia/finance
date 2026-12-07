@@ -26,7 +26,7 @@ export const SpendingView = (): View => ({
         tile({ label: "Uncategorized", value: String(sp.uncategorized ?? 0), icon: icon("list"), tone: sp.uncategorized ? "maybe" : "yes",
           sub: sp.uncategorized ? "Claude sorts these at your next check-in" : "Every transaction has a category" }),
         tile({ label: "Bank feed", value: feed.connected ? (feed.last_error ? "Needs you" : "On") : "Off", icon: icon("bolt"), tone: !feed.connected || feed.last_error ? "maybe" : "yes",
-          sub: feed.connected ? (feed.last_error ?? `Synced ${day(feed.last_sync_at)}`) : "Connect it on the Accounts page" }),
+          sub: feed.connected ? (feed.last_error ?? `Synced ${day(feed.last_sync_at)}`) : "Connect it on Accounts → Linked banks" }),
       ),
       ...withSectionMap([
         thisMonth(sp),
@@ -43,9 +43,9 @@ export const SpendingView = (): View => ({
 function empty(feed: Feed): HTMLElement {
   return section("No transactions yet",
     h("p", { class: "fn-muted" }, feed.connected
-      ? "The bank feed is connected. Match its accounts on the Accounts page and the next sync brings in their transactions."
-      : "Connect the bank feed on the Accounts page and every cash and card transaction shows up here, sorted by category."),
-    h("a", { class: "tk-btn", href: "#accounts" }, "Go to Accounts"));
+      ? "The bank feed is connected. Match its accounts on the Linked banks page and the next sync brings in their transactions."
+      : "Link your banks and every cash and card transaction shows up here, sorted by category."),
+    h("a", { class: "tk-btn", href: "#accounts/banks" }, "Open linked banks"));
 }
 
 function thisMonth(sp: Spending): HTMLElement {

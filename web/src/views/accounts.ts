@@ -1,10 +1,10 @@
 import type { View } from "@brainbot/web-toolkit/shell";
-import { withSectionMap, editable, lineChart, muted, pageHead, removeBtn, section, splitBar, tile, tiles, type Tone, dollars } from "@brainbot/web-toolkit/soft";
+import { withSectionMap, editable, lineChart, muted, pageHead, pageTabs, removeBtn, section, splitBar, tile, tiles, type Tone, dollars } from "@brainbot/web-toolkit/soft";
 import { button, table } from "@brainbot/web-toolkit/components";
-import { api, send, type Account, type Breakdown } from "../api";
+import { api, send, type Account, type Breakdown, type Feed } from "../api";
 import { day, h, month, rate, shortMonth, todayIso, usd0, usd2, parseMoney } from "../fmt";
 import { icon } from "../icons";
-import { feedCard } from "./feed";
+import { bankFeed } from "./feed";
 
 const KIND_LABEL: Record<string, string> = {
   cash: "Cash", investment: "Investments", retirement: "Retirement", insurance: "Insurance cash value", card: "Credit cards", loan: "Loans",
@@ -17,14 +17,22 @@ export const KIND_ICON: Record<string, string> = { cash: "wallet", investment: "
 export const isDone = (a: Account) => !!a.closed || (a.kind === "loan" && a.balance === 0);
 const sum = (as: Account[]) => as.reduce((s, a) => s + (a.balance ?? 0), 0);
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+/** Accounts the bank feed updates every day. */
+const linkedIds = (feed: Feed) => new Set(feed.accounts.filter((f) => f.account_id && !f.ignored).map((f) => f.account_id!));
+
+const TABS = [["#accounts", "All accounts"], ["#accounts/banks", "Linked banks"], ["#accounts/manual", "Log by hand"]] as const;
+const tabs = (on: string) => pageTabs("Account pages", TABS, on);
 
 export const AccountsView = (): View => ({
   async mount(el) {
     const [accounts, feed] = await Promise.all([api.accounts(), api.feed()]);
     const open = accounts.filter((a) => !isDone(a));
     const kinds = KINDS.filter((k) => accounts.some((a) => a.kind === k));
+    const linked = linkedIds(feed);
     el.replaceChildren(
-      pageHead("Accounts", "Click a balance to correct it, or log a new set of balances below. Click an account for its history."),
+      pageHead("Accounts", "Everything you track. Click a balance to correct it, or an account for its history."),
+      tabs("#accounts"),
+      feedNotice(feed),
       tiles(...kinds.map((k) => {
         const live = open.filter((a) => a.kind === k), late = live.filter((a) => a.overdue).length;
         return tile({
@@ -33,37 +41,71 @@ export const AccountsView = (): View => ({
           sub: plural(live.length, "account") + (late ? ` · ${late} to update` : ""),
         });
       })),
-      ...withSectionMap([
-        ...kinds.map((k) => group(k, accounts.filter((a) => a.kind === k))),
-        feedCard(feed, accounts),
-        logForm(open),
-        addAccountForm(),
-      ], "Account groups"),
+      ...withSectionMap(kinds.map((k) => group(k, accounts.filter((a) => a.kind === k), linked)), "Account groups"),
     );
   },
 });
 
+/** Accounts → Linked banks: the Plaid feed. */
+export const BanksView = (): View => ({
+  async mount(el) {
+    const [accounts, feed] = await Promise.all([api.accounts(), api.feed()]);
+    el.replaceChildren(
+      pageHead("Linked banks", "Banks Plaid updates every day. Match each of their accounts to one of yours."),
+      tabs("#accounts/banks"),
+      ...bankFeed(feed, accounts));
+  },
+});
+
+/** Accounts → Log by hand: balances for what the feed doesn't reach, and new accounts. */
+export const ManualView = (): View => ({
+  async mount(el) {
+    const [accounts, feed] = await Promise.all([api.accounts(), api.feed()]);
+    el.replaceChildren(
+      pageHead("Log by hand", "For accounts Plaid doesn't update, like insurance cash value or a bank you haven't linked."),
+      tabs("#accounts/manual"),
+      logForm(accounts.filter((a) => !isDone(a)), linkedIds(feed)),
+      addAccountForm());
+  },
+});
+
+/** One line on All accounts when a linked bank needs something, pointing at Linked banks. */
+function feedNotice(feed: Feed): HTMLElement | string {
+  const signIn = feed.banks.filter((b) => b.sign_in).length;
+  const failed = feed.banks.filter((b) => !b.sign_in && b.error).length;
+  const loose = feed.accounts.filter((f) => !f.account_id && !f.ignored).length;
+  const say = [signIn ? `${plural(signIn, "bank")} need${signIn === 1 ? "s" : ""} you to sign in again` : "",
+    failed ? `${plural(failed, "bank")} didn't sync` : "",
+    loose ? `${plural(loose, "linked account")} ${loose === 1 ? "isn't" : "aren't"} matched yet` : ""].filter(Boolean);
+  if (!say.length) return "";
+  const text = say.join(", ");
+  return h("a", { class: "fn-notice", href: "#accounts/banks" }, icon("bolt", 16),
+    h("span", {}, text[0].toUpperCase() + text.slice(1) + "."), h("strong", {}, "Open linked banks"));
+}
+
 /** One card per kind: a colored header with the group total, then a row per open account. */
-function group(k: string, accounts: Account[]): HTMLElement {
+function group(k: string, accounts: Account[], linked: Set<string>): HTMLElement {
   const live = accounts.filter((a) => !isDone(a)), done = accounts.filter(isDone);
   return h("section", { class: `fn-card fn-tone-${KIND_TONE[k]}` },
     h("div", { class: "fn-group-head" },
       h("span", { class: "fn-chip" }, icon(KIND_ICON[k], 18)),
       h("h2", {}, KIND_LABEL[k]),
       h("span", { class: "fn-group-total fn-num" }, usd2(sum(live)))),
-    h("div", {}, ...live.map(row)),
+    h("div", {}, ...live.map((a) => row(a, linked.has(a.id)))),
     done.length ? h("p", { class: "fn-done" }, icon("check", 14), k === "loan" ? "Paid off:" : "Closed:",
       ...done.map((a) => h("a", { href: `#account/${encodeURIComponent(a.id)}` }, a.name))) : null);
 }
 
-function row(a: Account): HTMLElement {
+function row(a: Account, linked: boolean): HTMLElement {
   const meta = [a.institution, a.last4 ? `•••• ${a.last4}` : null, a.rate != null ? `${rate(a.rate)} rate` : null,
     a.as_of ? `as of ${day(a.as_of)}` : "no balance yet"].filter(Boolean).join(" · ");
   return h("div", { class: "fn-acct" },
     h("span", { class: "fn-avatar" }, a.institution ? initials(a.institution) : icon(KIND_ICON[a.kind], 18)),
     h("div", { class: "fn-acct-main" },
       h("a", { href: `#account/${encodeURIComponent(a.id)}` }, a.name),
-      h("small", {}, meta, a.overdue ? h("span", { class: "fn-pill fn-pill-maybe fn-pill-sm" }, "Needs update") : null)),
+      h("small", {}, meta,
+        linked ? h("span", { class: "fn-linked", title: "Plaid updates this balance every day" }, icon("bolt", 12), "Updated daily") : null,
+        a.overdue ? h("span", { class: "fn-pill fn-pill-maybe fn-pill-sm" }, "Needs update") : null)),
     h("div", { class: "fn-acct-bal fn-num" }, a.as_of ? editable({
       value: a.balance, display: usd2(a.balance), type: "number",
       save: (v) => api.setBalance({ account_id: a.id, as_of: a.as_of!, balance: parseMoney(v) ?? 0 }),
@@ -72,11 +114,12 @@ function row(a: Account): HTMLElement {
 
 const initials = (s: string) => s.split(/[\s-]+/).filter((w) => /^[a-z]/i.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
 
-/** One date, one field per open account — how month-end balances get logged by hand. */
-function logForm(accounts: Account[]): HTMLElement {
+/** One date, one field per open account — how month-end balances get logged by hand.
+ *  Accounts the feed updates sit folded away under the rest. */
+function logForm(accounts: Account[], linked: Set<string>): HTMLElement {
   const date = h("input", { type: "date", class: "fn-input" });
   date.value = todayIso();
-  const fields = accounts.map((a) => {
+  const fields = [...accounts.filter((a) => !linked.has(a.id)), ...accounts.filter((a) => linked.has(a.id))].map((a) => {
     const input = h("input", { class: "fn-input", inputmode: "decimal", placeholder: a.balance != null ? usd0(a.balance) : "" });
     return { a, input };
   });
@@ -92,19 +135,25 @@ function logForm(accounts: Account[]): HTMLElement {
       } catch (e) { alert((e as Error).message); }
     },
   });
+  const field = (f: { a: Account; input: HTMLInputElement }) => h("label", { class: "fn-field" }, f.a.name, f.input);
+  const auto = fields.filter((f) => linked.has(f.a.id));
   return section("Log balances",
-    h("p", { class: "fn-muted" }, "Leave a field blank to skip that account. Placeholders show the last logged value."),
+    h("p", { class: "fn-muted fn-note" }, "Leave a field blank to skip that account. Placeholders show the last logged value."),
     h("label", { class: "fn-field" }, "As of ", date),
-    h("div", { class: "fn-form-grid" }, ...fields.map((f) => h("label", { class: "fn-field" }, f.a.name, f.input))),
+    h("div", { class: "fn-form-grid" }, ...fields.filter((f) => !linked.has(f.a.id)).map(field)),
+    auto.length ? h("details", { class: "fn-auto" },
+      h("summary", {}, `Accounts Plaid updates (${auto.length})`),
+      h("p", { class: "fn-muted fn-note" }, "These come in every day on their own. Log one only to correct it."),
+      h("div", { class: "fn-form-grid" }, ...auto.map(field))) : null,
     save);
 }
 
 function addAccountForm(): HTMLElement {
   const name = h("input", { class: "fn-input", placeholder: "e.g. Vanguard Brokerage" });
   const kind = h("select", { class: "fn-input" }, ...KINDS.map((k) => h("option", { value: k }, KIND_LABEL[k])));
-  const inst = h("input", { class: "fn-input", placeholder: "Institution (optional)" });
+  const inst = h("input", { class: "fn-input", placeholder: "Optional" });
   const add = button({
-    label: "Add account",
+    label: "Add account", variant: "primary",
     onClick: () => {
       const n = name.value.trim();
       if (!n) return alert("Name it first.");
@@ -112,7 +161,11 @@ function addAccountForm(): HTMLElement {
       send("POST", "/api/accounts", { id, name: n, kind: kind.value, institution: inst.value.trim() || null }).catch((e) => alert(e.message));
     },
   });
-  return section("Add an account", h("div", { class: "fn-row" }, name, kind, inst, add));
+  return section("Add an account",
+    h("p", { class: "fn-muted fn-note" }, "For something new to track. To bring in a bank's accounts automatically, link it on the Linked banks page instead."),
+    h("div", { class: "fn-form-grid" },
+      h("label", { class: "fn-field" }, "Name", name), h("label", { class: "fn-field" }, "Type", kind), h("label", { class: "fn-field" }, "Institution", inst)),
+    add);
 }
 
 const SPLIT_TONES: Tone[] = ["accent", "link", "yes", "maybe", "no"];
@@ -143,7 +196,7 @@ export const AccountView = (): View => ({
       section("History", pts.length ? lineChart(pts.map((b) => ({
         label: shortMonth(b.as_of), title: day(b.as_of), value: b.balance, t: Date.parse(b.as_of),
         notes: [b.rate != null ? `Rate ${rate(b.rate)}` : "", b.document ? `From ${b.document}` : "", b.note ?? ""].filter(Boolean),
-      })), { format: dollars, height: 260, lowerIsBetter: a.kind === "loan" || a.kind === "card" }) : muted("No balances yet. Log one on the Accounts page, or send Claude a statement.")),
+      })), { format: dollars, height: 260, lowerIsBetter: a.kind === "loan" || a.kind === "card" }) : muted("No balances yet. Log one on Accounts → Log by hand, or send Claude a statement.")),
       ...(breakdown ? [breakdownCard(breakdown)] : []),
       section("Balances", table({
         columns: ["As of", "Balance", "Rate", "Note", "From document", ""],
