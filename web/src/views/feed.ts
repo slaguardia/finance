@@ -9,7 +9,7 @@ import { icon } from "../icons";
 const DASHBOARD = "https://dashboard.plaid.com/signup";
 const KINDS: { value: BankKind; label: string; examples: string; brings: string; icon: string; tone: string }[] = [
   { value: "bank", label: "Bank account or credit card", examples: "Checking, savings and cards", brings: "Balances and transactions", icon: "wallet", tone: "yes" },
-  { value: "loan", label: "Student loan", examples: "Federal or private loans", brings: "Balances", icon: "down", tone: "no" },
+  { value: "loan", label: "Loans", examples: "Student loans and mortgages. A car loan at your bank or credit union comes in with that bank instead", brings: "Balances", icon: "down", tone: "no" },
   { value: "investment", label: "Retirement, HSA or investments", examples: "401(k), IRA, HSA, brokerage", brings: "Balances", icon: "piggy", tone: "accent" },
 ];
 const kindOf = (k: BankKind) => KINDS.find((x) => x.value === k) ?? KINDS[0];
