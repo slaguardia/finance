@@ -194,7 +194,6 @@ a.fn-stmt:hover { filter: brightness(1.25); }
 /* ---- spending pages: overview controls, category ledger, transactions bulk sort ---- */
 .fn-spend-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin: 0 0 18px; }
 .fn-spend-controls .fn-seg { flex-wrap: wrap; }
-.fn-toggle { display: inline-flex; align-items: center; gap: 5px; }
 .fn-ledger { list-style: none; margin: 4px 0 0; padding: 0; }
 .fn-ledger li + li { border-top: 1px solid var(--hairline); }
 .fn-ledger-row { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(80px, 1fr) auto; align-items: center; gap: 18px; width: 100%;
@@ -227,23 +226,6 @@ a.fn-stmt:hover { filter: brightness(1.25); }
   .fn-ledger-bar { grid-column: 1 / -1; grid-row: 2; }
   .fn-ledger-num { min-width: 0; }
 }
-/* groups (trips): Overview list, tag on a transaction, the bulk bar's second row */
-.fn-groups { list-style: none; margin: 4px 0 0; padding: 0; }
-.fn-groups li + li { border-top: 1px solid var(--hairline); }
-.fn-group { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto; align-items: center; gap: 18px; width: 100%;
-  padding: 11px 8px; margin: 0 -8px; box-sizing: content-box; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.fn-group:hover { background: color-mix(in srgb, var(--link) 8%, transparent); }
-.fn-group:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.fn-group-name { display: grid; }
-.fn-group-name strong { font-weight: 650; }
-.fn-group-name small, .fn-group-cats { color: var(--fg-muted); font-size: 12.5px; }
-.fn-grouptag { display: block; width: max-content; margin-top: 4px; padding: 1px 8px; border-radius: 999px; background: var(--link-bg); color: var(--link); font-size: 11.5px; font-weight: 600; }
-.fn-bulk { flex-direction: column; align-items: stretch; }
-.fn-bulk-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-@media (max-width: 760px) {
-  .fn-group { grid-template-columns: minmax(0, 1fr) auto; }
-  .fn-group-cats { grid-column: 1 / -1; grid-row: 2; }
-}
 /* a transaction's category: a tag that opens a search-and-pick list (picker.ts) */
 .fn-tag { display: inline-flex; align-items: center; gap: 6px; max-width: 14em; padding: 4px 9px 4px 11px; border: 0; border-radius: 999px;
   background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--fg); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
@@ -262,10 +244,5 @@ a.fn-stmt:hover { filter: brightness(1.25); }
 .fn-pop-item:hover, .fn-pop-on { background: color-mix(in srgb, var(--accent) 18%, transparent); }
 .fn-pop-cur { font-weight: 700; }
 .fn-pop-new { color: var(--accent); font-weight: 600; }
-/* the By month chart: click a month to open its breakdown underneath */
+/* the By month chart: click a month to open its transactions */
 .fn-pickable .fn-hit { cursor: pointer; }
-.fn-hit-on .fn-band { fill: color-mix(in srgb, var(--accent) 12%, transparent); }
-.fn-breakdown { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--hairline); }
-.fn-breakdown-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin-bottom: 4px; }
-.fn-breakdown-head strong { font-size: 17px; }
-.fn-breakdown-head .fn-num { font-weight: 700; font-size: 17px; }

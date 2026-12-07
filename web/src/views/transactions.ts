@@ -10,9 +10,9 @@ import { categoryPicker } from "../picker";
 const PERIODS = [["30d", "Last 30 days"], ["month", "This month"], ["last", "Last month"], ["90d", "Last 90 days"], ["12m", "Last 12 months"], ["all", "All time"]] as const;
 const NONE = "__none"; // the "Uncategorized" choice in the category filter
 
-type Filter = { q: string; category: string; account: string; period: string; group: string };
+type Filter = { q: string; category: string; account: string; period: string };
 /** Kept across re-renders (every save re-mounts the page), so a relabel doesn't reset what you were looking at. */
-const START: Filter = { q: "", category: "", account: "", period: "90d", group: "" };
+const START: Filter = { q: "", category: "", account: "", period: "90d" };
 let filter: Filter = { ...START };
 let shown = 50;
 
@@ -46,7 +46,7 @@ function range(period: string): { from?: string; to?: string } {
 export const TransactionsView = (): View => ({
   async mount(el) {
     takeHandoff();
-    const [accounts, rules, { categories, groups }] = await Promise.all([api.accounts(), api.rules(), api.transactions({ limit: "1" })]);
+    const [accounts, rules, { categories }] = await Promise.all([api.accounts(), api.rules(), api.transactions({ limit: "1" })]);
     const money = accounts.filter((a) => (a.kind === "cash" || a.kind === "card") && !a.closed);
     const list = h("div", {});
     const opt = (value: string, label: string, on: string) => h("option", { value, ...(value === on ? { selected: "" } : {}) }, label);
@@ -58,30 +58,28 @@ export const TransactionsView = (): View => ({
       opt("", "All accounts", filter.account), opt("cards", "All cards", filter.account), ...money.map((a) => opt(a.id, a.name, filter.account)));
     const periods: (readonly [string, string])[] = [...PERIODS, ...(/^\d{4}-\d{2}$/.test(filter.period) ? [[filter.period, month(filter.period)] as [string, string]] : [])];
     const per = h("select", { class: "fn-input", "aria-label": "Period" }, ...periods.map(([v, l]) => opt(v, l, filter.period)));
-    const grp = h("select", { class: "fn-input", "aria-label": "Group" }, opt("", "All groups", filter.group), ...groups.map((g) => opt(g, g, filter.group)));
 
-    const load = () => renderList(list, categories, groups);
-    const reset = () => { filter = { q: q.value.trim(), category: cat.value, account: acct.value, period: per.value, group: grp.value }; shown = 50; load(); };
+    const load = () => renderList(list, categories);
+    const reset = () => { filter = { q: q.value.trim(), category: cat.value, account: acct.value, period: per.value }; shown = 50; load(); };
     let timer = 0;
     q.addEventListener("input", () => { clearTimeout(timer); timer = window.setTimeout(reset, 250); });
-    for (const s of [cat, acct, per, grp]) s.addEventListener("change", reset);
+    for (const s of [cat, acct, per]) s.addEventListener("change", reset);
 
     el.replaceChildren(
-      pageHead("Transactions", "Every cash and card transaction. Fix a category by clicking it, or tick several to sort them together or put them in a group, like a trip."),
+      pageHead("Transactions", "Every cash and card transaction. Fix a category by clicking it, or tick several to sort them together. Type a new name in the list to make your own category, like a trip."),
       spendTabs("#transactions"),
-      h("section", { class: "fn-card fn-txns" }, h("div", { class: "fn-txn-filters" }, q, cat, acct, per, groups.length ? grp : null), list),
+      h("section", { class: "fn-card fn-txns" }, h("div", { class: "fn-txn-filters" }, q, cat, acct, per), list),
       rulesCard(rules, categories),
     );
     await load();
   },
 });
 
-async function renderList(list: HTMLElement, categories: string[], groups: string[]) {
+async function renderList(list: HTMLElement, categories: string[]) {
   const f: Record<string, string> = { limit: String(shown + 1), ...range(filter.period) as Record<string, string> };
   if (filter.q) f.q = filter.q;
   if (filter.category === NONE) f.uncategorized = "1"; else if (filter.category) f.category = filter.category;
   if (filter.account) f.account_id = filter.account;
-  if (filter.group) f.group = filter.group;
   const { transactions: rows, summary } = await api.transactions(f);
   const page = rows.slice(0, shown);
   const picked = new Set<number>();
@@ -89,14 +87,9 @@ async function renderList(list: HTMLElement, categories: string[], groups: strin
   const count = h("strong", {});
   const sortAs = categoryPicker({ current: null, categories, label: "Sort as…", aria: "Sort the selected transactions",
     pick: (c) => send("POST", "/api/transactions/categorize", { ids: [...picked], category: c ?? "" }) });
-  const name = h("input", { class: "fn-input", list: "fn-group-names", placeholder: "Group, e.g. Portugal trip", "aria-label": "Group name" });
-  const names = h("datalist", { id: "fn-group-names" }, ...groups.map((g) => h("option", { value: g })));
-  const group = (g: string) => send("POST", "/api/transactions/group", { ids: [...picked], group: g }).catch((e) => alert(e.message));
-  const put = button({ label: "Add to group", variant: "primary", onClick: () => { if (name.value.trim() && picked.size) group(name.value.trim()); } });
-  const out = button({ label: "Remove from group", onClick: () => { if (picked.size) group(""); } });
   const bar = h("div", { class: "fn-bulk", role: "region", "aria-label": "Change selected transactions", hidden: "" },
-    h("div", { class: "fn-bulk-row" }, count, sortAs, button({ label: "Clear", onClick: () => { picked.clear(); boxes.forEach((b) => (b.checked = false)); sync(); } })),
-    h("div", { class: "fn-bulk-row" }, name, names, put, ...(groups.length ? [out] : [])));
+    h("div", { class: "fn-bulk-row" }, count, sortAs, button({ label: "Clear", onClick: () => { picked.clear(); boxes.forEach((b) => (b.checked = false)); sync(); } })));
+
 
   const boxes: HTMLInputElement[] = [];
   const all = h("input", { type: "checkbox", class: "fn-check", "aria-label": "Select all shown" }) as HTMLInputElement;
@@ -127,7 +120,7 @@ async function renderList(list: HTMLElement, categories: string[], groups: strin
   const line = h("p", { class: "fn-muted fn-note fn-txn-sum" }, n
     ? `${n.toLocaleString()} transaction${n === 1 ? "" : "s"}: ${usd0(summary.out)} out, ${usd0(summary.in)} in.`
     : "");
-  const more = rows.length > shown ? h("div", { class: "fn-more" }, button({ label: `Show more (${(n - shown).toLocaleString()} left)`, onClick: () => { shown += 200; renderList(list, categories, groups); } })) : null;
+  const more = rows.length > shown ? h("div", { class: "fn-more" }, button({ label: `Show more (${(n - shown).toLocaleString()} left)`, onClick: () => { shown += 200; renderList(list, categories); } })) : null;
   list.replaceChildren(line, bar, page.length ? tbl : muted("No transactions match."), ...(more ? [more] : []));
   sync();
 }
@@ -135,8 +128,7 @@ async function renderList(list: HTMLElement, categories: string[], groups: strin
 function txnRow(t: Txn, categories: string[]): (string | Node)[] {
   return [
     h("span", { class: "fn-nowrap" }, day(t.posted)),
-    h("div", { class: "fn-desc" }, h("strong", {}, t.merchant), t.merchant !== t.description ? h("small", { class: "fn-muted" }, t.description) : null,
-      t.group_name ? h("span", { class: "fn-grouptag" }, t.group_name) : null),
+    h("div", { class: "fn-desc" }, h("strong", {}, t.merchant), t.merchant !== t.description ? h("small", { class: "fn-muted" }, t.description) : null),
     t.account,
     categoryPicker({ current: t.category, categories, aria: `Category for ${t.merchant}, ${day(t.posted)}`,
       pick: (c) => send("PATCH", `/api/transactions/${t.id}`, { category: c }) }),

@@ -28,7 +28,7 @@ function categoryBar(rows: Recurring[]): HTMLElement {
 
 export const RecurringView = (): View => ({
   async mount(el) {
-    const [income, recurring, o, docs, deposits, sp] = await Promise.all([api.income(), api.recurring(), api.overview(), api.documents(), api.deposits(), api.spending(6, "all", true)]);
+    const [income, recurring, o, docs, deposits, sp] = await Promise.all([api.income(), api.recurring(), api.overview(), api.documents(), api.deposits(), api.spending(6, "all")]);
     const b = o.budget;
     el.replaceChildren(
       pageHead("Recurring", h("span", {}, "Your income and the bills that come back every month or year. Click any value to change it. ", missingJump(recurring))),
