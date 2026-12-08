@@ -134,13 +134,14 @@ function draw(list: HTMLElement, data: Awaited<ReturnType<typeof api.transaction
   sync();
 }
 
-export function txnRow(t: Txn, categories: string[]): (string | Node)[] {
+/** `sorted` hears about a category change before it's saved (the month breakdown keeps that row in view). */
+export function txnRow(t: Txn, categories: string[], sorted?: () => void): (string | Node)[] {
   return [
     h("span", { class: "fn-nowrap" }, day(t.posted)),
     h("div", { class: "fn-desc" }, h("strong", {}, t.merchant), t.merchant !== t.description ? h("small", { class: "fn-muted" }, t.description) : null),
     t.account,
     categoryTag({ current: t.category, categories, color: catColor, aria: `Category for ${t.merchant}, ${day(t.posted)}`,
-      pick: (c) => send("PATCH", `/api/transactions/${t.id}`, { category: c }) }),
+      pick: (c) => { sorted?.(); return send("PATCH", `/api/transactions/${t.id}`, { category: c }); } }),
     t.amount > 0 ? h("span", { class: "fn-up" }, `+${usd2(t.amount)}`) : usd2(t.amount),
   ];
 }

@@ -266,6 +266,8 @@ a.fn-stmt:hover { filter: brightness(1.25); }
 .fn-month-cat.fn-on { background: color-mix(in srgb, var(--fg) 9%, transparent); }
 .fn-cat-picked .fn-month-cat:not(.fn-on), .fn-cat-picked .fn-donut circle:not(.fn-on) { opacity: 0.35; }
 .fn-donut circle.fn-on { stroke-width: 32; }
+.fn-month-table tr.fn-moved { opacity: 0.5; transition: opacity var(--dur-fast) var(--ease); }
+.fn-month-table tr.fn-moved:hover, .fn-month-table tr.fn-moved:focus-within { opacity: 1; }
 .fn-month-head .fn-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .fn-month-cats i { width: 10px; height: 10px; border-radius: 50%; }
 .fn-month-cats strong, .fn-month-cats small { font-family: var(--font-num); font-variant-numeric: tabular-nums; text-align: right; }

@@ -2,7 +2,7 @@
 import type { View } from "@brainbot/web-toolkit/shell";
 import { legend, stackedBars, pageHead, pageTabs, section, dollars, muted, withTip } from "@brainbot/web-toolkit/soft";
 import { button, table } from "@brainbot/web-toolkit/components";
-import { api, type Feed, type Spending } from "../api";
+import { api, type Feed, type Spending, type Txn } from "../api";
 import { h, month, pct, shortMonth, usd0, usd2 } from "../fmt";
 import { catColor } from "../cats";
 import { txnRow } from "./transactions";
@@ -20,6 +20,8 @@ let picked: string | null = null;
 let pickedCat: string | null = null;
 /** How many of its transactions are listed ("Show all" raises it), kept so a re-render doesn't shrink the list. */
 let shownN = 25;
+/** Rows re-sorted while a category is picked: they stay listed (dimmed, with their new category) instead of vanishing mid-sort. */
+let kept = new Set<number>();
 type Txns = Awaited<ReturnType<typeof api.transactions>>;
 /** A month's spending transactions, the same ones its bar counts. */
 function monthTxns(mon: string): Promise<Txns> {
@@ -84,6 +86,7 @@ function byMonth(sp: Spending, keys: string[], detail: HTMLElement, txns: Txns |
     picked = picked === m.month ? null : m.month; // clicking the open month again closes it
     pickedCat = null;
     shownN = 25;
+    kept = new Set();
     mark();
     if (picked) monthDetail(detail, m, true); else detail.replaceChildren();
   };
@@ -98,7 +101,7 @@ function byMonth(sp: Spending, keys: string[], detail: HTMLElement, txns: Txns |
 function monthDetail(box: HTMLElement, m: Month, scroll: boolean, txns: Txns | null = null) {
   const parts = Object.entries(m.by).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
   const sum = parts.reduce((s, [, v]) => s + v, 0);
-  if (!parts.some(([c]) => c === pickedCat)) pickedCat = null;
+  if (!parts.some(([c]) => c === pickedCat) && !kept.size) pickedCat = null;
   const items = parts.map(([c, v]) => {
     const b = h("button", { type: "button", class: "fn-month-cat" },
       h("i", { style: `background:${catColor(c)}` }), h("span", {}, c), h("strong", {}, usd0(v)), h("small", { class: "fn-muted" }, share(v / sum)));
@@ -117,27 +120,31 @@ function monthDetail(box: HTMLElement, m: Month, scroll: boolean, txns: Txns | n
   }
 
   let data = txns;
-  function pick(c: string) { pickedCat = pickedCat === c ? null : c; shownN = 25; render(); } // the picked one again shows them all
+  function pick(c: string) { pickedCat = pickedCat === c ? null : c; shownN = 25; kept = new Set(); render(); } // the picked one again shows them all
   function render() {
     card.classList.toggle("fn-cat-picked", !!pickedCat);
     items.forEach((b, i) => { const on = parts[i][0] === pickedCat; b.classList.toggle("fn-on", on); b.setAttribute("aria-pressed", String(on)); });
     ring.querySelectorAll("circle").forEach((a, i) => a.classList.toggle("fn-on", parts[i][0] === pickedCat));
     if (!data) return;
-    const rows = pickedCat ? data.transactions.filter((t) => (t.category ?? "Uncategorized") === pickedCat) : data.transactions;
-    const n = rows.length, net = -rows.reduce((s, t) => s + t.amount, 0);
+    const inCat = (t: Txn) => (t.category ?? "Uncategorized") === pickedCat;
+    const rows = pickedCat ? data.transactions.filter((t) => inCat(t) || kept.has(t.id)) : data.transactions;
+    const left = pickedCat ? rows.filter(inCat) : rows;
+    const n = rows.length, k = left.length, net = -left.reduce((s, t) => s + t.amount, 0);
     head.replaceChildren(pickedCat
-      ? h("p", { class: "fn-muted fn-note" }, `${pickedCat}: ${n} transaction${n === 1 ? "" : "s"}, ${usd2(net)}. `,
+      ? h("p", { class: "fn-muted fn-note" }, k ? `${pickedCat}: ${k} transaction${k === 1 ? "" : "s"}, ${usd2(net)}. ` : `No ${pickedCat} left this month. `,
         button({ label: "Show every category", onClick: () => pick(pickedCat!) }))
       : h("p", { class: "fn-muted fn-note" }, `${n} transaction${n === 1 ? "" : "s"}. Click a category to see only its transactions.`));
     const cats = data.categories;
     const tbl = table({ columns: ["Date", "Merchant", "Account", "Category", "Amount"], rows: rows.slice(0, shownN).map((t) => {
-      const [, desc, account, tag, amount] = txnRow(t, cats);
+      const sorted = () => { if (pickedCat) kept.add(t.id); };
+      const [, desc, account, tag, amount] = txnRow(t, cats, sorted);
       // A phone only has room for the merchant and amount: the date, account and category go under the merchant.
       (desc as HTMLElement).append(h("small", { class: "fn-muted fn-phone-only" }, `${dayOf(t.posted)}, ${t.account}`),
-        h("div", { class: "fn-phone-only fn-month-tag" }, txnRow(t, cats)[3]));
+        h("div", { class: "fn-phone-only fn-month-tag" }, txnRow(t, cats, sorted)[3]));
       return [h("span", { class: "fn-nowrap" }, dayOf(t.posted)), desc, account, tag, amount];
     }) });
     tbl.classList.add("fn-month-table");
+    if (pickedCat) tbl.querySelectorAll("tbody tr").forEach((tr, i) => tr.classList.toggle("fn-moved", !inCat(rows[i])));
     list.replaceChildren(n ? tbl : muted("No spending this month."),
       ...(n > shownN ? [h("div", { class: "fn-more" }, button({ label: `Show all (${n})`, onClick: () => { shownN = n; render(); } }))] : []));
   }
