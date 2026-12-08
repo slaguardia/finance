@@ -1,7 +1,9 @@
 import type { View } from "@brainbot/web-toolkit/shell";
-import { withSectionMap, editable, lineChart, muted, pageHead, pageTabs, removeBtn, section, splitBar, tile, tiles, type Tone, dollars } from "@brainbot/web-toolkit/soft";
+import { withSectionMap, editable, legend, lineChart, muted, stackedBars, pageHead, pageTabs, removeBtn, section, splitBar, tile, tiles, type Tone, dollars } from "@brainbot/web-toolkit/soft";
 import { button, table } from "@brainbot/web-toolkit/components";
-import { api, send, type Account, type Breakdown, type Feed } from "../api";
+import { api, send, type Account, type Breakdown, type Feed, type InvestActivity, type Txn } from "../api";
+import { showTransactions } from "./spending";
+import { catColor } from "../cats";
 import { day, h, month, rate, shortMonth, todayIso, usd0, usd2, parseMoney } from "../fmt";
 import { icon } from "../icons";
 import { bankFeed } from "./feed";
@@ -99,7 +101,7 @@ function group(k: string, accounts: Account[], linked: Set<string>): HTMLElement
 function row(a: Account, linked: boolean): HTMLElement {
   const meta = [a.institution, a.last4 ? `•••• ${a.last4}` : null, a.rate != null ? `${rate(a.rate)} rate` : null,
     a.as_of ? `as of ${day(a.as_of)}` : "no balance yet"].filter(Boolean).join(" · ");
-  return h("div", { class: "fn-acct" },
+  const el = h("div", { class: "fn-acct fn-acct-click" },
     h("span", { class: "fn-avatar" }, a.institution ? initials(a.institution) : icon(KIND_ICON[a.kind], 18)),
     h("div", { class: "fn-acct-main" },
       h("a", { href: `#account/${encodeURIComponent(a.id)}` }, a.name),
@@ -110,6 +112,12 @@ function row(a: Account, linked: boolean): HTMLElement {
       value: a.balance, display: usd2(a.balance), type: "number",
       save: (v) => api.setBalance({ account_id: a.id, as_of: a.as_of!, balance: parseMoney(v) ?? 0 }),
     }) : muted("—")));
+  // The whole row opens the account; the name stays the link for keyboards, and the balance stays click-to-edit.
+  el.addEventListener("click", (e) => {
+    const t = e.target as Element; // a balance swapped for its edit box is no longer on the page
+    if (t.isConnected && !t.closest("a, button, input, select, .fn-acct-bal")) location.hash = `#account/${encodeURIComponent(a.id)}`;
+  });
+  return el;
 }
 
 const initials = (s: string) => s.split(/[\s-]+/).filter((w) => /^[a-z]/i.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
@@ -189,7 +197,9 @@ function breakdownCard(b: Breakdown): HTMLElement {
 export const AccountView = (): View => ({
   async mount(el) {
     const id = decodeURIComponent(location.hash.replace(/^#account\//, ""));
-    const { account: a, balances, breakdown } = await api.account(id);
+    const { account: a, balances, breakdown, activity } = await api.account(id);
+    const spends = a.kind === "cash" || a.kind === "card";
+    const recent = spends ? (await api.transactions({ account_id: a.id, limit: "10" })).transactions : [];
     const pts = [...balances].reverse();
     el.replaceChildren(
       pageHead(a.name, h("span", {}, `${KIND_LABEL[a.kind] ?? a.kind}${a.institution ? ` · ${a.institution}` : ""} · `, h("a", { href: "#accounts" }, "all accounts"))),
@@ -197,7 +207,9 @@ export const AccountView = (): View => ({
         label: shortMonth(b.as_of), title: day(b.as_of), value: b.balance, t: Date.parse(b.as_of),
         notes: [b.rate != null ? `Rate ${rate(b.rate)}` : "", b.document ? `From ${b.document}` : "", b.note ?? ""].filter(Boolean),
       })), { format: dollars, height: 260, lowerIsBetter: a.kind === "loan" || a.kind === "card" }) : muted("No balances yet. Log one on Accounts → Log by hand, or send Claude a statement.")),
+      ...(activity ? [contributionsCard(activity), activityCard(activity)] : []),
       ...(breakdown ? [breakdownCard(breakdown)] : []),
+      ...(spends ? [recentCard(a, recent)] : []),
       section("Balances", table({
         columns: ["As of", "Balance", "Rate", "Note", "From document", ""],
         rows: balances.map((b) => [
@@ -223,3 +235,65 @@ export const AccountView = (): View => ({
     );
   },
 });
+
+const WHO = ["You", "Employer match", "Employer contribution"];
+
+/** What went into a retirement account: this year's totals, a bar per month, and a line per year. */
+function contributionsCard(act: InvestActivity): HTMLElement {
+  const year = todayIso().slice(0, 4);
+  const y = act.years.find((r) => r.year === year);
+  const g = act.growth;
+  const months = act.months.slice(-24);
+  const chart = stackedBars(months.map((m) => ({
+    label: shortMonth(m.month), title: month(m.month), parts: { [WHO[0]]: m.you, [WHO[1]]: m.match, [WHO[2]]: m.employer },
+  })), WHO, { format: dollars, height: 240 });
+  return section("Contributions",
+    h("p", { class: "fn-muted fn-note" }, `Every paycheck's contribution since ${day(act.since)}, from the bank feed.`),
+    y ? tiles(
+      tile({ label: `You put in (${year})`, value: usd0(y.you), tone: "accent", icon: icon("piggy") }),
+      tile({ label: `Employer put in (${year})`, value: usd0(y.match + y.employer), tone: "link", icon: icon("up"),
+        sub: `${usd0(y.match)} match, ${usd0(y.employer)} contribution` }),
+      ...(g ? [tile({ label: "Growth this year", value: usd0(g.growth), tone: g.growth >= 0 ? "yes" : "no", icon: icon(g.growth >= 0 ? "up" : "down"),
+        sub: `${usd0(g.start)} on ${day(g.from)} → ${usd0(g.now)} now, less ${usd0(g.contributed)} put in` })] : []),
+    ) : "",
+    chart, legend(WHO),
+    table({
+      columns: ["Year", "You", "Employer match", "Employer contribution", "Total", "Dividends"],
+      rows: [...act.years].reverse().map((r) => [r.year + (r.year === year ? " so far" : r.year === act.since.slice(0, 4) && act.since.slice(5) !== "01-01" ? ` (from ${day(act.since)})` : ""), usd2(r.you), usd2(r.match), usd2(r.employer),
+        h("strong", {}, usd2(r.you + r.match + r.employer)), r.dividends ? usd2(r.dividends) : "—"]),
+    }));
+}
+
+/** Each paycheck, dividend and move between funds, newest first. */
+function activityCard(act: InvestActivity): HTMLElement {
+  const SHOW = 12;
+  const line = (r: InvestActivity["activity"][number]): (string | Node)[] => {
+    const what = r.kind === "contribution"
+      ? h("div", { class: "fn-desc" }, h("strong", {}, "Contribution"),
+        h("small", { class: "fn-muted" }, [r.you ? `You ${usd2(r.you)}` : "", r.match ? `match ${usd2(r.match)}` : "", r.employer ? `employer ${usd2(r.employer)}` : ""].filter(Boolean).join(", ")))
+      : r.kind === "dividend" ? h("strong", {}, "Dividend")
+      : h("div", { class: "fn-desc" }, h("strong", {}, "Moved between funds"), h("small", { class: "fn-muted" }, `${r.from!.join(", ")} → ${r.to!.join(", ")}`));
+    return [h("span", { class: "fn-nowrap" }, day(r.date)), what, r.kind === "move" ? usd2(r.total) : h("span", { class: "fn-up" }, `+${usd2(r.total)}`)];
+  };
+  const body = h("div", {});
+  const draw = (all: boolean) => body.replaceChildren(
+    table({ columns: ["Date", "What", "Amount"], rows: act.activity.slice(0, all ? undefined : SHOW).map(line) }),
+    !all && act.activity.length > SHOW ? h("div", { class: "fn-more" }, button({ label: `Show all (${act.activity.length})`, onClick: () => draw(true) })) : "");
+  draw(false);
+  return section("Activity", body);
+}
+
+/** The last few transactions on a cash or card account, with a way into all of them. */
+function recentCard(a: Account, txns: Txn[]): HTMLElement {
+  return section("Recent transactions",
+    txns.length ? table({
+      columns: ["Date", "Merchant", "Category", "Amount"],
+      rows: txns.map((t) => [
+        h("span", { class: "fn-nowrap" }, day(t.posted)),
+        h("strong", {}, t.merchant),
+        t.category ? h("span", { class: "fn-tag fn-tag-static", style: `--c:${catColor(t.category)}` }, t.category) : h("span", { class: "fn-tag fn-tag-static fn-tag-none" }, "Uncategorized"),
+        t.amount > 0 ? h("span", { class: "fn-up" }, `+${usd2(t.amount)}`) : usd2(t.amount),
+      ]),
+    }) : muted("No transactions on this account yet."),
+    h("div", { class: "fn-more" }, button({ label: "See all its transactions", onClick: () => showTransactions({ account: a.id, period: "all" }) })));
+}

@@ -341,3 +341,67 @@ function repeating(rows: Txn[], months: string[]) {
   }
   return out.sort((a, b) => Number(a.in_budget) - Number(b.in_budget) || b.typical - a.typical);
 }
+
+/** Who put money into a retirement account, read off how the provider names the source. */
+type Role = "you" | "match" | "employer";
+const roleOf = (name: string): Role => /MATCH/i.test(name) ? "match" : /PROFIT|EMPLOYER|COMPANY|NON-?ELECT|SAFE ?HARBOR/i.test(name) ? "employer" : "you";
+
+/**
+ * An investment account's activity from the feed: contributions by month and
+ * year (yours vs your employer's), recent paychecks, dividends and fund moves,
+ * and how much of this year's change is growth rather than money put in.
+ * Null when the feed has brought in no activity for it.
+ */
+export function investmentActivity(accountId: string) {
+  const rows = db().prepare("SELECT date, type, subtype, name, security, amount FROM investment_activity WHERE account_id=? ORDER BY date").all(accountId) as
+    { date: string; type: string; subtype: string | null; name: string; security: string | null; amount: number }[];
+  if (!rows.length) return null;
+  const zero = () => ({ you: 0, match: 0, employer: 0 });
+  const months = new Map<string, Record<Role, number>>(), years = new Map<string, Record<Role, number> & { dividends: number; fees: number }>();
+  const byDate = new Map<string, typeof rows>();
+  for (const r of rows) {
+    (byDate.get(r.date) ?? byDate.set(r.date, []).get(r.date)!).push(r);
+    const y = r.date.slice(0, 4);
+    const yr = years.get(y) ?? years.set(y, { ...zero(), dividends: 0, fees: 0 }).get(y)!;
+    if (r.type === "buy" && r.subtype === "contribution") {
+      const role = roleOf(r.name), m = r.date.slice(0, 7);
+      (months.get(m) ?? months.set(m, zero()).get(m)!)[role] += r.amount;
+      yr[role] += r.amount;
+    } else if (r.subtype === "dividend") yr.dividends -= r.amount; // Plaid reports money in as negative
+    else if (r.type === "fee") yr.fees += r.amount;
+  }
+  // One line per day: a paycheck's contributions together, a dividend, or money moved between funds.
+  const activity = [...byDate].reverse().flatMap(([date, rs]) => {
+    const out: { date: string; kind: string; total: number; you?: number; match?: number; employer?: number; from?: string[]; to?: string[] }[] = [];
+    const paid = rs.filter((r) => r.type === "buy" && r.subtype === "contribution");
+    if (paid.length) {
+      const p = zero();
+      for (const r of paid) p[roleOf(r.name)] += r.amount;
+      out.push({ date, kind: "contribution", total: cents(p.you + p.match + p.employer), you: cents(p.you), match: cents(p.match), employer: cents(p.employer) });
+    }
+    const div = rs.filter((r) => r.subtype === "dividend").reduce((s, r) => s - r.amount, 0);
+    if (div) out.push({ date, kind: "dividend", total: cents(div) });
+    const moves = rs.filter((r) => r.type === "transfer");
+    const sold = moves.filter((r) => r.amount > 0);
+    if (sold.length) out.push({ date, kind: "move", total: cents(sold.reduce((s, r) => s + r.amount, 0)),
+      from: [...new Set(sold.map((r) => r.security ?? "a fund"))], to: [...new Set(moves.filter((r) => r.amount < 0).map((r) => r.security ?? "a fund"))] });
+    return out;
+  });
+  // This year's change split into money put in and growth, from the last balance logged before Jan 1.
+  const year = today().slice(0, 4);
+  const bal = db().prepare("SELECT as_of, balance FROM balances WHERE account_id=? ORDER BY as_of").all(accountId) as { as_of: string; balance: number }[];
+  const start = bal.filter((b) => b.as_of < `${year}-01-01`).at(-1), now = bal.at(-1);
+  let growth = null;
+  if (start && now && now.as_of > start.as_of && days(start.as_of, `${year}-01-01`) <= 45) {
+    const put = rows.filter((r) => r.date > start.as_of && r.date <= now.as_of && r.type === "buy" && r.subtype === "contribution").reduce((s, r) => s + r.amount, 0);
+    growth = { from: start.as_of, to: now.as_of, start: start.balance, now: now.balance, contributed: cents(put), growth: cents(now.balance - start.balance - put) };
+  }
+  const round = <T extends Record<string, number | string>>(o: T) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === "number" ? cents(v) : v])) as T;
+  return {
+    since: rows[0].date,
+    months: [...months].map(([month, v]) => round({ month, ...v })),
+    years: [...years].map(([year, v]) => round({ year, ...v })),
+    activity: activity.slice(0, 60),
+    growth,
+  };
+}

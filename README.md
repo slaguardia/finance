@@ -36,7 +36,9 @@ Linked banks, add each bank through Plaid Link (bank or card, student loan, or
 retirement/investment account), and match each feed account to one of yours.
 Once a day the app logs each matched account's balance (one point per month,
 the latest wins, and a balance typed or filed from a statement that day wins
-over the feed's) and pulls new transactions for cash and card accounts. Banks
+over the feed's) and pulls new transactions for cash and card accounts, and
+every contribution, match, dividend and fund move for retirement and investment
+accounts (the first sync reaches back two years, Plaid's limit). Banks
 and cards ask Plaid for 24 months of history; matching an account later re-reads
 its bank's history so its past transactions come in. The keys and each bank's
 access token are credentials: they live in `DATA_DIR/plaid.json` (mode 600) and
@@ -56,8 +58,12 @@ over instead of duplicating them.
   amount or due date) and what's due in the next two weeks.
 - **Accounts:** every account by type with its latest balance, the bank feed
   (connect, match accounts, sync now, disconnect), a form to log a
-  set of month-end balances, and a history chart and table for each account,
-  plus its latest breakdown (e.g. Roth vs pre-tax) when a statement gives one.
+  set of month-end balances. Click any account row for its page: a history
+  chart and table, its latest breakdown (e.g. Roth vs pre-tax) when a statement
+  gives one, recent transactions for cash and card accounts, and for a
+  retirement account fed by Plaid, contributions by month and year (yours vs
+  your employer's match and contribution), this year's growth beyond what went
+  in, and each paycheck, dividend and move between funds.
 - **Spending**, three pages:
   - **Overview:** spending by month across every account; click a month to
     see its transactions.
@@ -125,6 +131,7 @@ debt.
 | `documents` | dates, type, issuer, description, amount, what it was applied to, notes, stored file or external link |
 | `feed_accounts` | each account the bank feed reports, which of ours it is (or ignored), its last balance and any error |
 | `transactions` | account, posted date, amount (money out negative), description, payee, memo, merchant code, category and how it was set, notes, feed ids or source document |
+| `investment_activity` | retirement/brokerage activity from the feed: date, type (buy, cash, fee, transfer), the provider's wording, fund, amount |
 | `category_rules` | text to match → category |
 | `activity` | timestamped one-line summary of every change |
 

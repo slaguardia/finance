@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import express, { NextFunction, Request, Response } from "express";
 import { db, filesDir, logActivity } from "./store";
-import { accountsWithLatest, debtSeries, deposits, merchantOf, missingInfo, netWorthSeries, overview, monthlyOf, recurringCharges, spending } from "./calc";
+import { accountsWithLatest, investmentActivity, debtSeries, deposits, merchantOf, missingInfo, netWorthSeries, overview, monthlyOf, recurringCharges, spending } from "./calc";
 import { listBackups, runBackup } from "./backup";
 import { zip } from "./zip";
 import { handleMcp } from "./mcp";
@@ -154,7 +154,7 @@ export function createApp() {
       rows: db().prepare(`SELECT k.grp AS "group", k.label, k.amount, k.detail, k.document_id, d.description AS document
         FROM breakdowns k LEFT JOIN documents d ON d.id=k.document_id WHERE k.account_id=? AND k.as_of=? ORDER BY k.sort`).all(req.params.id, latest),
     } : null;
-    res.json({ account, balances, breakdown });
+    res.json({ account, balances, breakdown, activity: investmentActivity(req.params.id) });
   });
   // Every balance with its account, for charts that span accounts (e.g. cards by month).
   app.get("/api/balances", (req, res) => {

@@ -188,6 +188,7 @@ export async function sync(opts: { force?: boolean } = {}): Promise<{ balances: 
       upsertFeedAccounts(accounts, item.institution);
       balances += logBalances(accounts);
       if (item.kind === "bank") transactions += await syncTransactions(c, item);
+      if (item.kind === "investment") await syncInvestments(c, item);
       item.error = null; item.sign_in = false;
     } catch (e) {
       if (!(e instanceof FeedError)) throw e;
@@ -241,6 +242,39 @@ async function syncTransactions(c: Conn, item: Item): Promise<number> {
     item.cursor = cursor;
     return n;
   }
+}
+
+type PlaidInvTxn = { investment_transaction_id: string; account_id: string; security_id: string | null; date: string; name: string; type: string; subtype: string | null; amount: number; quantity: number | null; price: number | null };
+
+/**
+ * Contributions, matches, dividends and fund moves for matched investment
+ * accounts. The first run reaches back two years (Plaid's limit); after that
+ * the last 45 days, which catches anything the provider posts late.
+ */
+async function syncInvestments(c: Conn, item: Item): Promise<number> {
+  const m = matched();
+  const ours = item.accounts.map((id) => m.get(id)?.id).filter(Boolean) as string[];
+  if (!ours.length) return 0;
+  const have = (db().prepare(`SELECT COUNT(*) AS n FROM investment_activity WHERE account_id IN (${ours.map(() => "?").join(", ")})`).get(...ours) as { n: number }).n;
+  const back = (days: number) => new Date(Date.now() - days * 86_400_000).toLocaleDateString("en-CA");
+  const put = db().prepare(`INSERT INTO investment_activity (id, account_id, date, type, subtype, name, security, amount, quantity, price)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET date=excluded.date, amount=excluded.amount, quantity=excluded.quantity, price=excluded.price`);
+  let offset = 0, total = 1, n = 0;
+  while (offset < total) {
+    const r = await plaid<{ investment_transactions: PlaidInvTxn[]; securities: { security_id: string; name: string | null }[]; total_investment_transactions: number }>(
+      c, "/investments/transactions/get", { access_token: item.access_token, start_date: back(have ? 45 : 730), end_date: today(), options: { count: 500, offset } });
+    const fund = new Map(r.securities.map((s) => [s.security_id, s.name]));
+    db().transaction(() => {
+      for (const t of r.investment_transactions) {
+        const account = m.get(t.account_id)?.id;
+        if (account) n += put.run(t.investment_transaction_id, account, t.date, t.type, t.subtype, t.name, (t.security_id && fund.get(t.security_id)) || null, t.amount, t.quantity, t.price).changes;
+      }
+    })();
+    total = r.total_investment_transactions;
+    offset += r.investment_transactions.length;
+    if (!r.investment_transactions.length) break;
+  }
+  return n;
 }
 
 /** Plaid counts money out as positive; this app counts it as negative. */

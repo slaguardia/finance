@@ -7,6 +7,15 @@ export type Breakdown = {
   as_of: string;
   rows: { group: string; label: string; amount: number; detail: string | null; document_id: number | null; document: string | null }[];
 };
+type Split = { you: number; match: number; employer: number };
+/** An investment account's activity from the feed (contributions, dividends, fund moves). */
+export type InvestActivity = {
+  since: string;
+  months: (Split & { month: string })[];
+  years: (Split & { year: string; dividends: number; fees: number })[];
+  activity: ({ date: string; kind: "contribution" | "dividend" | "move"; total: number; from?: string[]; to?: string[] } & Partial<Split>)[];
+  growth: { from: string; to: string; start: number; now: number; contributed: number; growth: number } | null;
+};
 export type Balance = { account_id: string; as_of: string; balance: number; rate: number | null; note?: string | null; document?: string | null };
 export type Frequency = "weekly" | "biweekly" | "monthly" | "quarterly" | "semiannually" | "annually";
 export type Recurring = {
@@ -71,7 +80,7 @@ export const send = <T = { ok: true }>(method: string, p: string, body?: unknown
 export const api = {
   overview: () => get<Overview>("/api/overview"),
   accounts: () => get<{ accounts: Account[] }>("/api/accounts").then((d) => d.accounts),
-  account: (id: string) => get<{ account: Account; balances: Balance[]; breakdown: Breakdown | null }>(`/api/accounts/${encodeURIComponent(id)}`),
+  account: (id: string) => get<{ account: Account; balances: Balance[]; breakdown: Breakdown | null; activity: InvestActivity | null }>(`/api/accounts/${encodeURIComponent(id)}`),
   balances: (kind?: string) => get<{ balances: (Balance & { name: string; kind: string })[] }>(`/api/balances${kind ? `?kind=${kind}` : ""}`).then((d) => d.balances),
   recurring: () => get<{ recurring: Recurring[] }>("/api/recurring").then((d) => d.recurring),
   income: () => get<{ income: Income[] }>("/api/income").then((d) => d.income),
