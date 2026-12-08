@@ -67,7 +67,8 @@ over instead of duplicating them.
 - **Spending**, three pages:
   - **Overview:** spending by month across every account; click a month to
     see underneath it a donut of every category and that month's transactions
-    (categories fixable in place).
+    (categories fixable in place); click a category to list only its
+    transactions, such as what's still uncategorized.
   - **Recurring:** income and recurring payments, all editable in place, with
     any payment missing an amount or due date highlighted, the last real charge
     found for each (one click to take its amount), paychecks the feed has seen,

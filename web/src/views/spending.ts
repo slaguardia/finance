@@ -16,6 +16,16 @@ const REST = "Everything else";
 type Month = Spending["by_month"][number];
 /** The month clicked on the chart, kept across re-renders (fixing a category re-mounts the page). */
 let picked: string | null = null;
+/** A category picked in that month's breakdown, so its list shows only those transactions. */
+let pickedCat: string | null = null;
+/** How many of its transactions are listed ("Show all" raises it), kept so a re-render doesn't shrink the list. */
+let shownN = 25;
+type Txns = Awaited<ReturnType<typeof api.transactions>>;
+/** A month's spending transactions, the same ones its bar counts. */
+function monthTxns(mon: string): Promise<Txns> {
+  const [y, mo] = mon.split("-").map(Number);
+  return api.transactions({ from: `${mon}-01`, to: new Date(y, mo, 0).toLocaleDateString("en-CA"), spending: "1", limit: "1000" });
+}
 
 /** Open the Transactions page with these filters (it reads them once). */
 export function showTransactions(f: { category?: string; account?: string; period?: string; q?: string }) {
@@ -25,14 +35,15 @@ export function showTransactions(f: { category?: string; account?: string; perio
 
 export const SpendingView = (): View => ({
   async mount(el) {
-    const [sp, feed] = await Promise.all([api.spending(13, "all"), api.feed()]);
+    // A live refresh (say, a category fixed below) re-mounts off-screen: load the open month's list first, so the swap doesn't jump.
+    const [sp, feed, txns] = await Promise.all([api.spending(13, "all"), api.feed(), picked ? monthTxns(picked) : null]);
     if (!sp.n) return el.replaceChildren(pageHead("Spending", "Where your money goes, from every cash and card account."), spendTabs("#spending"), empty(feed));
     if (!sp.by_month.some((m) => m.month === picked)) picked = null;
     const detail = h("div", {});
     el.replaceChildren(
       pageHead("Spending", "Where your money goes, less refunds. Card payments, moves between your own accounts and income don't count."),
       spendTabs("#spending"),
-      byMonth(sp, chartKeys(sp), detail),
+      byMonth(sp, chartKeys(sp), detail, txns),
       detail,
     );
   },
@@ -46,7 +57,7 @@ function chartKeys(sp: Spending): string[] {
   const named = all.filter((c) => c !== "Other" && c !== "Uncategorized");
   return all.length > TOP ? [...named.slice(0, TOP), REST] : named;
 }
-function byMonth(sp: Spending, keys: string[], detail: HTMLElement): HTMLElement {
+function byMonth(sp: Spending, keys: string[], detail: HTMLElement, txns: Txns | null): HTMLElement {
   const groups = sp.by_month.map((m) => {
     const parts: Record<string, number> = {};
     for (const [k, v] of Object.entries(m.by)) {
@@ -71,47 +82,70 @@ function byMonth(sp: Spending, keys: string[], detail: HTMLElement): HTMLElement
     const m = hit && sp.by_month[hits().indexOf(hit)];
     if (!m) return;
     picked = picked === m.month ? null : m.month; // clicking the open month again closes it
+    pickedCat = null;
+    shownN = 25;
     mark();
     if (picked) monthDetail(detail, m, true); else detail.replaceChildren();
   };
   chart.addEventListener("click", open);
   chart.addEventListener("keydown", (e) => { if ((e as KeyboardEvent).key === "Enter") open(e); });
   const m = sp.by_month.find((x) => x.month === picked);
-  if (m) monthDetail(detail, m, false);
+  if (m) monthDetail(detail, m, false, txns);
   return section("By month", h("p", { class: "fn-muted fn-note" }, "Click a month to see where it went. The last bar is this month so far."), chart, legend(keys));
 }
 
-/** One month: a donut of every category, then the month's spending transactions. */
-function monthDetail(box: HTMLElement, m: Month, scroll: boolean) {
+/** One month: a donut of every category, then the month's spending transactions; pick a category to see only its own. */
+function monthDetail(box: HTMLElement, m: Month, scroll: boolean, txns: Txns | null = null) {
   const parts = Object.entries(m.by).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
   const sum = parts.reduce((s, [, v]) => s + v, 0);
-  const cats = h("ul", { class: "fn-month-cats" }, ...parts.map(([c, v]) => h("li", {},
-    h("i", { style: `background:${catColor(c)}` }), h("span", {}, c), h("strong", {}, usd0(v)), h("small", { class: "fn-muted" }, share(v / sum)))));
+  if (!parts.some(([c]) => c === pickedCat)) pickedCat = null;
+  const items = parts.map(([c, v]) => {
+    const b = h("button", { type: "button", class: "fn-month-cat" },
+      h("i", { style: `background:${catColor(c)}` }), h("span", {}, c), h("strong", {}, usd0(v)), h("small", { class: "fn-muted" }, share(v / sum)));
+    b.addEventListener("click", () => pick(c));
+    return b;
+  });
+  const cats = h("ul", { class: "fn-month-cats", "aria-label": "Show only one category" }, ...items.map((b) => h("li", {}, b)));
+  const ring = donut(parts, sum, m.total, (c) => pick(c));
+  const head = h("div", { class: "fn-month-head" });
   const list = h("div", { class: "fn-month-txns" }, muted("Loading its transactions…"));
-  const card = section(month(m.month), h("div", { class: "fn-month-split" }, donut(parts, sum, m.total), cats), list);
+  const card = section(month(m.month), h("div", { class: "fn-month-split" }, ring, cats), head, list);
   box.replaceChildren(card);
   if (scroll) {
     const top = card.getBoundingClientRect().top;
     if (top > innerHeight - 200) scrollBy({ top: top - innerHeight * 0.3, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }
-  const [y, mo] = m.month.split("-").map(Number);
-  api.transactions({ from: `${m.month}-01`, to: new Date(y, mo, 0).toLocaleDateString("en-CA"), spending: "1", limit: "1000" }).then((d) => {
+
+  let data = txns;
+  function pick(c: string) { pickedCat = pickedCat === c ? null : c; shownN = 25; render(); } // the picked one again shows them all
+  function render() {
+    card.classList.toggle("fn-cat-picked", !!pickedCat);
+    items.forEach((b, i) => { const on = parts[i][0] === pickedCat; b.classList.toggle("fn-on", on); b.setAttribute("aria-pressed", String(on)); });
+    ring.querySelectorAll("circle").forEach((a, i) => a.classList.toggle("fn-on", parts[i][0] === pickedCat));
+    if (!data) return;
+    const rows = pickedCat ? data.transactions.filter((t) => (t.category ?? "Uncategorized") === pickedCat) : data.transactions;
+    const n = rows.length, net = -rows.reduce((s, t) => s + t.amount, 0);
+    head.replaceChildren(pickedCat
+      ? h("p", { class: "fn-muted fn-note" }, `${pickedCat}: ${n} transaction${n === 1 ? "" : "s"}, ${usd2(net)}. `,
+        button({ label: "Show every category", onClick: () => pick(pickedCat!) }))
+      : h("p", { class: "fn-muted fn-note" }, `${n} transaction${n === 1 ? "" : "s"}. Click a category to see only its transactions.`));
+    const cats = data.categories;
+    const tbl = table({ columns: ["Date", "Merchant", "Account", "Category", "Amount"], rows: rows.slice(0, shownN).map((t) => {
+      const [, desc, account, tag, amount] = txnRow(t, cats);
+      // A phone only has room for the merchant and amount: the date, account and category go under the merchant.
+      (desc as HTMLElement).append(h("small", { class: "fn-muted fn-phone-only" }, `${dayOf(t.posted)}, ${t.account}`),
+        h("div", { class: "fn-phone-only fn-month-tag" }, txnRow(t, cats)[3]));
+      return [h("span", { class: "fn-nowrap" }, dayOf(t.posted)), desc, account, tag, amount];
+    }) });
+    tbl.classList.add("fn-month-table");
+    list.replaceChildren(n ? tbl : muted("No spending this month."),
+      ...(n > shownN ? [h("div", { class: "fn-more" }, button({ label: `Show all (${n})`, onClick: () => { shownN = n; render(); } }))] : []));
+  }
+  render();
+  if (!data) monthTxns(m.month).then((d) => {
     if (!card.isConnected) return;
-    const rows = d.transactions;
-    let shown = 25;
-    const draw = () => {
-      const tbl = table({ columns: ["Date", "Merchant", "Account", "Category", "Amount"], rows: rows.slice(0, shown).map((t) => {
-        const [, desc, account, tag, amount] = txnRow(t, d.categories);
-        // A phone only has room for the merchant and amount: the date, account and category go under the merchant.
-        (desc as HTMLElement).append(h("small", { class: "fn-muted fn-phone-only" }, `${dayOf(t.posted)}, ${t.account}`),
-          h("div", { class: "fn-phone-only fn-month-tag" }, txnRow(t, d.categories)[3]));
-        return [h("span", { class: "fn-nowrap" }, dayOf(t.posted)), desc, account, tag, amount];
-      }) });
-      tbl.classList.add("fn-month-table");
-      list.replaceChildren(rows.length ? tbl : muted("No spending this month."),
-        ...(rows.length > shown ? [h("div", { class: "fn-more" }, button({ label: `Show all (${rows.length})`, onClick: () => { shown = rows.length; draw(); } }))] : []));
-    };
-    draw();
+    data = d;
+    render();
   });
 }
 
@@ -119,8 +153,8 @@ function monthDetail(box: HTMLElement, m: Month, scroll: boolean) {
 const dayOf = (iso: string) => new Date(`${iso}T00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 const share = (f: number) => (f < 0.005 ? "<1%" : pct(f));
 
-/** A donut of the month's categories; hover, focus or tap a slice for its amount. */
-function donut(parts: [string, number][], sum: number, total: number): HTMLElement {
+/** A donut of the month's categories; hover, focus or tap a slice for its amount, click it to see only its transactions. */
+function donut(parts: [string, number][], sum: number, total: number, pick: (c: string) => void): HTMLElement {
   const NS = "http://www.w3.org/2000/svg", R = 80, C = 2 * Math.PI * R;
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("viewBox", "0 0 200 200");
@@ -133,7 +167,10 @@ function donut(parts: [string, number][], sum: number, total: number): HTMLEleme
     const arc = document.createElementNS(NS, "circle");
     for (const [k, val] of Object.entries({ cx: 100, cy: 100, r: R, fill: "none", stroke: catColor(c), "stroke-width": 26,
       "stroke-dasharray": `${len - gap} ${C - len + gap}`, "stroke-dashoffset": -at, transform: "rotate(-90 100 100)", tabindex: 0 })) arc.setAttribute(k, String(val));
-    svg.append(withTip(arc, () => [h("strong", {}, c), h("div", { class: "fn-tip-value" }, usd2(v)), h("div", { class: "fn-tip-sub" }, `${share(v / sum)} of the month`)]));
+    svg.append(withTip(arc, () => [h("strong", {}, c), h("div", { class: "fn-tip-value" }, usd2(v)), h("div", { class: "fn-tip-sub" }, `${share(v / sum)} of the month`),
+      h("p", { class: "fn-tip-note" }, "Click to see only these.")]));
+    arc.addEventListener("click", () => pick(c));
+    arc.addEventListener("keydown", (e) => { if ((e as KeyboardEvent).key === "Enter") pick(c); });
     at += len;
   }
   return h("div", { class: "fn-donut-box" }, svg, h("div", { class: "fn-donut-mid" }, h("strong", {}, usd0(total)), h("small", { class: "fn-muted" }, "spent")));
