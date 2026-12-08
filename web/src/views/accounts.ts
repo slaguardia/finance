@@ -1,5 +1,5 @@
 import type { View } from "@brainbot/web-toolkit/shell";
-import { withSectionMap, editable, legend, lineChart, muted, stackedBars, pageHead, pageTabs, removeBtn, section, splitBar, tile, tiles, type Tone, dollars } from "@brainbot/web-toolkit/soft";
+import { editable, legend, lineChart, muted, stackedBars, pageHead, pageTabs, removeBtn, section, splitBar, tile, tiles, type Tone, dollars } from "@brainbot/web-toolkit/soft";
 import { button, table } from "@brainbot/web-toolkit/components";
 import { api, send, type Account, type Breakdown, type Feed, type InvestActivity, type Txn } from "../api";
 import { showTransactions } from "./spending";
@@ -32,18 +32,30 @@ export const AccountsView = (): View => ({
     const kinds = KINDS.filter((k) => accounts.some((a) => a.kind === k));
     const linked = linkedIds(feed);
     el.replaceChildren(
-      pageHead("Accounts", "Everything you track. Click a balance to correct it, or an account for its history."),
+      pageHead("Accounts", "Everything you track. Tap a total or an account for its details, or a balance to correct it."),
       tabs("#accounts"),
       feedNotice(feed),
       tiles(...kinds.map((k) => {
         const live = open.filter((a) => a.kind === k), late = live.filter((a) => a.overdue).length;
-        return tile({
+        const t = tile({
           label: k === "card" ? "Owed on cards" : k === "loan" ? "Left on loans" : KIND_LABEL[k],
           value: usd0(sum(live)), icon: icon(KIND_ICON[k]), tone: KIND_TONE[k],
           sub: plural(live.length, "account") + (late ? ` · ${late} to update` : ""),
         });
+        // A tile opens its details: the account itself when there's one, the Debt page for loans, else its accounts below.
+        const go = () => {
+          if (live.length === 1) location.hash = `#account/${encodeURIComponent(live[0].id)}`;
+          else if (k === "loan") location.hash = "#debt";
+          else document.getElementById(`group-${k}`)?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+        };
+        t.classList.add("fn-tile-click");
+        t.setAttribute("role", "link"); t.tabIndex = 0;
+        t.setAttribute("aria-label", `${t.querySelector(".fn-tile-label")?.textContent ?? KIND_LABEL[k]}: ${usd0(sum(live))}, open`);
+        t.addEventListener("click", go);
+        t.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+        return t;
       })),
-      ...withSectionMap(kinds.map((k) => group(k, accounts.filter((a) => a.kind === k), linked)), "Account groups"),
+      ...kinds.map((k) => group(k, accounts.filter((a) => a.kind === k), linked)),
     );
   },
 });
@@ -88,7 +100,7 @@ function feedNotice(feed: Feed): HTMLElement | string {
 /** One card per kind: a colored header with the group total, then a row per open account. */
 function group(k: string, accounts: Account[], linked: Set<string>): HTMLElement {
   const live = accounts.filter((a) => !isDone(a)), done = accounts.filter(isDone);
-  return h("section", { class: `fn-card fn-tone-${KIND_TONE[k]}` },
+  return h("section", { class: `fn-card fn-tone-${KIND_TONE[k]}`, id: `group-${k}` },
     h("div", { class: "fn-group-head" },
       h("span", { class: "fn-chip" }, icon(KIND_ICON[k], 18)),
       h("h2", {}, KIND_LABEL[k]),
