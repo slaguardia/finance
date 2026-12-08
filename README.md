@@ -66,7 +66,8 @@ over instead of duplicating them.
   in, and each paycheck, dividend and move between funds.
 - **Spending**, three pages:
   - **Overview:** spending by month across every account; click a month to
-    see its transactions.
+    see underneath it a donut of every category and that month's transactions
+    (categories fixable in place).
   - **Recurring:** income and recurring payments, all editable in place, with
     any payment missing an amount or due date highlighted, the last real charge
     found for each (one click to take its amount), paychecks the feed has seen,

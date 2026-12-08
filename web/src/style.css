@@ -104,6 +104,10 @@ a.fn-stmt:hover { filter: brightness(1.25); }
   .fn-taxforms .fn-open { padding: 6px 8px; }
   .fn-taxforms .fn-open span { display: none; }
   .fn-txn-table :is(th, td):nth-child(4) { display: none; }
+  .fn-month-table :is(th, td):is(:nth-child(1), :nth-child(3), :nth-child(4)), .fn-month-table .fn-desc small { display: none; }
+  .fn-month-table .fn-desc .fn-phone-only { display: block; }
+  .fn-month-tag { margin-top: 6px; }
+  .fn-month-table td:nth-child(2) { white-space: normal; }
   .cap-nav-vert a[href="#backlog"] { display: none; } /* seven tabs fit; the Backlog is linked from the Log page */
   .fn-sgrid th:first-child, .fn-sgrid td:first-child { min-width: 132px; }
 }
@@ -122,6 +126,7 @@ a.fn-stmt:hover { filter: brightness(1.25); }
 .fn-txn-filters { display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 14px; }
 .fn-txn-filters .fn-input { flex: 1 1 200px; width: auto; }
 .fn-desc small { display: block; margin-top: 2px; font-size: 12px; }
+.fn-desc .fn-phone-only { display: none; }
 .fn-steps { margin: 4px 0 14px; padding-left: 20px; color: var(--fg-muted); line-height: 1.7; }
 .fn-warn { color: var(--maybe); background: var(--maybe-bg); padding: 9px 12px; border-radius: 10px; margin: 0 0 12px; }
 .fn-more { margin-top: 12px; }
@@ -240,8 +245,25 @@ a.fn-stmt:hover { filter: brightness(1.25); }
 .fn-pop-new { color: var(--accent); font-weight: 600; }
 /* the By month chart: click a month to open its transactions */
 .fn-pickable .fn-hit { cursor: pointer; }
-.fn-going .fn-hit { opacity: 0.35; transition: opacity var(--dur-fast) var(--ease); }
-.fn-going .fn-hit.fn-hit-on { opacity: 1; }
-.fn-going .fn-hit-on .fn-band { fill: color-mix(in srgb, var(--accent) 14%, transparent); }
+.fn-picked .fn-hit { opacity: 0.35; transition: opacity var(--dur-fast) var(--ease); }
+.fn-picked .fn-hit.fn-hit-on { opacity: 1; }
+.fn-picked .fn-hit-on .fn-band { fill: color-mix(in srgb, var(--accent) 14%, transparent); }
+/* Spending → a month picked on the chart: donut and category list side by side, its transactions below. */
+.fn-month-split { display: grid; grid-template-columns: 220px 1fr; gap: 28px; align-items: center; margin-bottom: 22px; }
+.fn-donut-box { position: relative; width: 220px; aspect-ratio: 1; }
+.fn-donut { width: 100%; height: 100%; display: block; }
+.fn-donut circle { cursor: pointer; transition: stroke-width var(--dur-fast) var(--ease); outline: none; }
+.fn-donut circle:hover, .fn-donut circle:focus-visible { stroke-width: 32; }
+.fn-donut-mid { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; pointer-events: none; }
+.fn-donut-mid strong { font-family: var(--font-num); font-variant-numeric: tabular-nums; font-size: 22px; font-weight: 800; }
+.fn-month-cats { list-style: none; margin: 0; padding: 0; columns: 220px; column-gap: 28px; }
+.fn-month-cats li { break-inside: avoid; padding: 4px 0; display: grid; grid-template-columns: 10px 1fr auto 3.2em; gap: 10px; align-items: baseline; font-size: 14px; }
+.fn-month-cats i { width: 10px; height: 10px; border-radius: 50%; }
+.fn-month-cats strong, .fn-month-cats small { font-family: var(--font-num); font-variant-numeric: tabular-nums; text-align: right; }
+@media (max-width: 640px) {
+  .fn-month-split { grid-template-columns: 1fr; justify-items: center; }
+  .fn-donut-box { width: 200px; }
+  .fn-month-cats { width: 100%; columns: 1; }
+}
 .fn-tag-static { cursor: default; }
 .fn-tag-static:hover { background: color-mix(in srgb, var(--c) 15%, transparent); }

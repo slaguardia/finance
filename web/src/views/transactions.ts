@@ -134,7 +134,7 @@ function draw(list: HTMLElement, data: Awaited<ReturnType<typeof api.transaction
   sync();
 }
 
-function txnRow(t: Txn, categories: string[]): (string | Node)[] {
+export function txnRow(t: Txn, categories: string[]): (string | Node)[] {
   return [
     h("span", { class: "fn-nowrap" }, day(t.posted)),
     h("div", { class: "fn-desc" }, h("strong", {}, t.merchant), t.merchant !== t.description ? h("small", { class: "fn-muted" }, t.description) : null),

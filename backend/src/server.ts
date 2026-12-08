@@ -14,7 +14,7 @@ import { handleMcp } from "./mcp";
 import { createKey, listKeys, revokeKey } from "./keys";
 import { addBacklog, listBacklog, removeBacklog, updateBacklog } from "./backlog";
 import { addBank, bankLogo, disconnect, feedStatus, feedSummary, FeedError, linkToken, removeBank, rereadHistory, saveKeys, scheduleFeedSync, sync, type BankKind } from "./feed";
-import { addTransactions, categorize, CATEGORIES } from "./transactions";
+import { addTransactions, categorize, CATEGORIES, NOT_SPENDING } from "./transactions";
 
 const usd = (n: number | null | undefined) =>
   n == null ? "—" : n.toLocaleString("en-US", { style: "currency", currency: "USD" });
@@ -431,6 +431,8 @@ export function createApp() {
     anyOf([...(named.length ? [`t.category IN (${named.map(() => "?").join(", ")})`] : []), ...(cats.includes("__none") ? ["t.category IS NULL"] : [])]);
     args.push(...named);
     if (q.uncategorized === "1") where.push("t.category IS NULL");
+    // spending=1 keeps what the Spending page counts: no moves between your own accounts, no income.
+    if (q.spending === "1") { where.push(`(t.category IS NULL OR t.category NOT IN (${NOT_SPENDING.map(() => "?").join(", ")}))`); args.push(...NOT_SPENDING); }
     if (q.q) { where.push("(t.description LIKE ? OR t.payee LIKE ? OR t.memo LIKE ?)"); args.push(...Array(3).fill(`%${q.q}%`)); }
     const limit = Math.min(Number(q.limit) || 200, 1000);
     const filter = `FROM transactions t JOIN accounts a ON a.id=t.account_id ${where.length ? "WHERE " + where.join(" AND ") : ""}`;
