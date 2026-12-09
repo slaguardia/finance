@@ -6,8 +6,9 @@ import { api, type Feed, type Spending, type Txn } from "../api";
 import { h, month, pct, shortMonth, usd0, usd2 } from "../fmt";
 import { catColor } from "../cats";
 import { txnRow } from "./transactions";
+import { flowChart } from "./budget";
 
-const TABS = [["#spending", "Overview"], ["#recurring", "Recurring"], ["#transactions", "Transactions"], ["#rules", "Rules"]] as const;
+const TABS = [["#spending", "Overview"], ["#budget", "Budget"], ["#recurring", "Recurring"], ["#transactions", "Transactions"], ["#rules", "Rules"]] as const;
 export const spendTabs = (on: string) => pageTabs("Spending pages", TABS, on);
 
 /** Charts show the five biggest categories; the rest (and anything not sorted yet) fold into "Everything else". */
@@ -22,6 +23,8 @@ let pickedCat: string | null = null;
 let shownN = 25;
 /** Rows re-sorted while a category is picked: they stay listed (dimmed, with their new category) instead of vanishing mid-sort. */
 let kept = new Set<number>();
+/** Monthly targets by category, so a month's breakdown can show "of $400" beside each. */
+let caps = new Map<string, number>();
 type Txns = Awaited<ReturnType<typeof api.transactions>>;
 /** A month's spending transactions, the same ones its bar counts. */
 function monthTxns(mon: string): Promise<Txns> {
@@ -38,13 +41,16 @@ export function showTransactions(f: { category?: string; account?: string; perio
 export const SpendingView = (): View => ({
   async mount(el) {
     // A live refresh (say, a category fixed below) re-mounts off-screen: load the open month's list first, so the swap doesn't jump.
-    const [sp, feed, txns] = await Promise.all([api.spending(13, "all"), api.feed(), picked ? monthTxns(picked) : null]);
+    const [sp, feed, txns, plan] = await Promise.all([api.spending(13, "all"), api.feed(), picked ? monthTxns(picked) : null, api.plan()]);
+    caps = new Map(plan.targets.filter((t) => t.period === "month").map((t) => [t.category, t.amount]));
     if (!sp.n) return el.replaceChildren(pageHead("Spending", "Where your money goes, from every cash and card account."), spendTabs("#spending"), empty(feed));
     if (!sp.by_month.some((m) => m.month === picked)) picked = null;
     const detail = h("div", {});
     el.replaceChildren(
       pageHead("Spending", "Where your money goes, less refunds. Card payments, moves between your own accounts and income don't count."),
       spendTabs("#spending"),
+      section("Earned vs spent", h("p", { class: "fn-muted fn-note" }, "Paychecks and other income against everything spent. The number under each month is what was left, or how far short it fell."),
+        flowChart(plan.flows)),
       byMonth(sp, chartKeys(sp), detail, txns),
       detail,
     );
@@ -104,7 +110,7 @@ function monthDetail(box: HTMLElement, m: Month, scroll: boolean, txns: Txns | n
   if (!parts.some(([c]) => c === pickedCat) && !kept.size) pickedCat = null;
   const items = parts.map(([c, v]) => {
     const b = h("button", { type: "button", class: "fn-month-cat" },
-      h("i", { style: `background:${catColor(c)}` }), h("span", {}, c), h("strong", {}, usd0(v)), h("small", { class: "fn-muted" }, share(v / sum)));
+      h("i", { style: `background:${catColor(c)}` }), h("span", {}, c), h("strong", {}, usd0(v), caps.has(c) ? h("small", { class: "fn-muted" }, ` of ${usd0(caps.get(c))}`) : null), h("small", { class: "fn-muted" }, share(v / sum)));
     b.addEventListener("click", () => pick(c));
     return b;
   });

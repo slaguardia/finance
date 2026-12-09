@@ -276,5 +276,45 @@ a.fn-stmt:hover { filter: brightness(1.25); }
   .fn-donut-box { width: 200px; }
   .fn-month-cats { width: 100%; columns: 1; }
 }
+/* Budget: a bar per target with a tick where an even pace would be today. */
+.fn-target { margin-bottom: 18px; }
+.fn-target-head { display: flex; align-items: baseline; gap: 12px; font-size: 14px; margin-bottom: 8px; }
+.fn-target-head > :first-child { flex: 1; min-width: 0; }
+.fn-target-head .fn-num { color: var(--fg-muted); font-size: 13px; }
+.fn-target-head .fn-x { align-self: center; }
+.fn-target-name i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; }
+.fn-pace-track { position: relative; overflow: visible; }
+.fn-pace-track > span { max-width: 100%; }
+.fn-pace { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--fg); opacity: 0.55; }
+.fn-target-status { display: block; margin-top: 6px; font-size: 12px; color: var(--fg-muted); }
+.fn-status-maybe { color: var(--maybe); }
+.fn-status-no { color: var(--no); }
+.fn-target-add { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.fn-target-add .fn-input { width: auto; min-width: 0; }
+.fn-target-add input.fn-input { width: 7em; }
+.fn-plan-note { margin-top: 12px; }
+.fn-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
+.fn-stats small { display: block; font-size: 13px; margin-bottom: 2px; }
+.fn-stats strong { font-size: 24px; font-weight: 800; }
+/* Earned vs spent: two bars per month, what was left underneath. */
+.fn-flow { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; }
+.fn-flow-col { display: grid; grid-template-rows: 200px auto auto; justify-items: center; gap: 4px; padding: 6px 0 4px; border-radius: 10px; outline: none; cursor: default; }
+.fn-flow-col:hover, .fn-flow-col:focus-visible { background: color-mix(in srgb, var(--fg) 5%, transparent); }
+.fn-flow-col:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.fn-flow-bars { display: flex; align-items: flex-end; gap: 3px; height: 100%; }
+.fn-flow-bar { display: block; width: clamp(6px, 1.3vw, 16px); min-height: 2px; border-radius: 4px 4px 1px 1px; }
+.fn-flow-label { font-size: 12px; color: var(--fg-muted); }
+.fn-flow-net { font-family: var(--font-num); font-variant-numeric: tabular-nums; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.fn-flow-net.fn-up { color: var(--yes); }
+.fn-flow-net.fn-down { color: var(--no); }
+@media (max-width: 640px) {
+  .fn-flow-col:nth-child(-n+7) { display: none; } /* the last six months fit a phone */
+  .fn-flow-col { grid-template-rows: 160px auto auto; }
+  .fn-stats strong { font-size: 19px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tk-enter .fn-flow-bar { transform-origin: bottom; animation: fn-rise 560ms var(--ease) 120ms backwards; }
+  @keyframes fn-rise { from { transform: scaleY(0); } }
+}
 .fn-tag-static { cursor: default; }
 .fn-tag-static:hover { background: color-mix(in srgb, var(--c) 15%, transparent); }

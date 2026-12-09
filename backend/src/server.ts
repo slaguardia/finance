@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import express, { NextFunction, Request, Response } from "express";
 import { db, filesDir, logActivity } from "./store";
-import { accountsWithLatest, investmentActivity, debtSeries, deposits, merchantOf, missingInfo, netWorthSeries, overview, monthlyOf, recurringCharges, spending } from "./calc";
+import { accountsWithLatest, investmentActivity, debtSeries, deposits, merchantOf, missingInfo, netWorthSeries, overview, monthlyOf, plan, recurringCharges, spending } from "./calc";
 import { listBackups, runBackup } from "./backup";
 import { zip } from "./zip";
 import { handleMcp } from "./mcp";
@@ -480,6 +480,24 @@ export function createApp() {
   }));
   app.get("/api/spending", (req, res) => res.json(spending(Math.min(Math.max(Number(req.query.months) || 6, 2), 24),
     String(req.query.scope ?? "all"))));
+  // --- the plan: earned vs spent and spending targets ---
+  app.get("/api/plan", (_req, res) => res.json(plan()));
+  // A monthly cap for a category, or a yearly pot ({category, amount, period: month|year}); setting it again replaces it.
+  app.put("/api/targets", wrap((req, res) => {
+    const category = String(need(req.body.category, "category")).trim().slice(0, 40), amount = Number(need(req.body.amount, "amount"));
+    const period = req.body.period === "year" ? "year" : "month";
+    if (!category) throw new Bad("category is required");
+    if (!Number.isFinite(amount) || amount < 0) throw new Bad("amount must be a number, 0 or more");
+    db().prepare("INSERT INTO targets (category, amount, period) VALUES (?, ?, ?) ON CONFLICT (category) DO UPDATE SET amount=excluded.amount, period=excluded.period").run(category, amount, period);
+    changed(`Target: ${category} ${usd(amount)} a ${period}`);
+    res.json({ ok: true });
+  }));
+  app.delete("/api/targets/:category", wrap((req, res) => {
+    const r = db().prepare("DELETE FROM targets WHERE category=?").run(req.params.category);
+    if (!r.changes) throw new Bad("target not found");
+    changed(`Removed the ${req.params.category} target`);
+    res.json({ ok: true });
+  }));
   app.get("/api/rules", (_req, res) => res.json({ rules: db().prepare("SELECT * FROM category_rules ORDER BY category, pattern").all() }));
   app.post("/api/rules", wrap((req, res) => {
     const pattern = String(need(req.body.pattern, "pattern")).trim(), category = String(need(req.body.category, "category")).trim().slice(0, 40);

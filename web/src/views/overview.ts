@@ -1,8 +1,9 @@
 import type { View } from "@brainbot/web-toolkit/shell";
-import { legend, lineChart, stackedBars, type StackGroup, grid2, grid3, list, muted, progress, section, splitBar, tile, tiles, dollars } from "@brainbot/web-toolkit/soft";
-import { api } from "../api";
+import { legend, lineChart, stackedBars, type StackGroup, grid2, grid3, list, muted, progress, section, tile, tiles, dollars } from "@brainbot/web-toolkit/soft";
+import { api, type Plan } from "../api";
 import { day, h, month, pct, shortMonth, signed, usd0, usd2 } from "../fmt";
 import { icon } from "../icons";
+import { paceBar, planBar } from "./budget";
 
 const greeting = () => {
   const hr = new Date().getHours();
@@ -12,7 +13,7 @@ const today = () => new Date().toLocaleDateString("en-US", { weekday: "long", mo
 
 export const OverviewView = (): View => ({
   async mount(el) {
-    const [o, cards, accounts] = await Promise.all([api.overview(), api.balances("card"), api.accounts()]);
+    const [o, cards, accounts, plan] = await Promise.all([api.overview(), api.balances("card"), api.accounts(), api.plan()]);
     const nameOf = new Map(accounts.map((a) => [a.id, a.name]));
     const nw = o.net_worth, debt = o.debt, b = o.budget;
     const ds = o.debt_series, prev = ds[ds.length - 2];
@@ -43,11 +44,7 @@ export const OverviewView = (): View => ({
         tile({ label: "Take-home a month", value: usd0(b.take_home), icon: icon("wallet"), tone: "link", sub: h("a", { href: "#recurring" }, "Edit income") }),
         tile({ label: "Left after bills", value: usd0(b.left_over), icon: icon("piggy"), tone: "yes", sub: "every month", trend: b.left_over >= 0 ? "up" : "down" }),
       ),
-      section("Where your take-home goes",
-        splitBar([
-          { label: "Fixed bills", value: b.fixed, tone: "maybe", text: usd0(b.fixed) },
-          { label: "Left over", value: b.left_over, tone: "yes", text: usd0(b.left_over) },
-        ])),
+      monthSoFar(plan),
       grid2(
         section("Net worth",
           o.net_worth_series.length
@@ -94,4 +91,19 @@ function groupCards(rows: { as_of: string; name: string; balance: number; note?:
     by.set(r.as_of, g);
   }
   return { keys, groups: [...by.values()] };
+}
+
+/** This month's money in and out, everyday spending against its targets, and the plan for take-home. */
+function monthSoFar(p: Plan): HTMLElement {
+  const { earned, spent, everyday_spent } = p.this_month, left = earned - spent;
+  const stat = (label: string, v: number, cls = "") => h("div", {}, h("small", { class: "fn-muted" }, label), h("strong", { class: `fn-num ${cls}` }, usd0(v)));
+  const pace = p.everyday > 0 ? paceBar(everyday_spent, p.everyday, p.month_pace) : null;
+  return section(`${month(p.today)} so far`,
+    h("div", { class: "fn-stats" }, stat("Earned", earned), stat("Spent", spent), left >= 0 ? stat("Left over", left, "fn-up") : stat("More out than in", -left, "fn-down")),
+    pace && h("div", { class: "fn-target" },
+      h("div", { class: "fn-target-head" }, h("span", {}, "Everyday spending"), h("span", { class: "fn-num" }, `${usd0(everyday_spent)} of ${usd0(p.everyday)}`)),
+      pace.track, h("small", { class: `fn-target-status fn-status-${pace.tone}` }, pace.status)),
+    h("p", { class: "fn-muted fn-note" }, "Each month's take-home, planned:"),
+    planBar(p),
+    h("a", { class: "fn-more", href: "#budget" }, p.targets.length ? "Open the budget →" : "Set spending targets →"));
 }

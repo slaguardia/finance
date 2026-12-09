@@ -405,3 +405,44 @@ export function investmentActivity(accountId: string) {
     growth,
   };
 }
+
+// --- the plan: earned vs spent, and spending targets ---
+
+/**
+ * Money in vs out by month (the last 13, this one so far), and this month's and
+ * this year's spending against each target. Earned is what's tagged Income in
+ * cash accounts; spent is the Spending page's total. The plan splits take-home
+ * into bills, everyday targets, a twelfth of the yearly pots, and what's left to save.
+ */
+export function plan() {
+  const t = today(), mon = t.slice(0, 7), yr = t.slice(0, 4);
+  const months = monthsBack(13);
+  const earnedBy = new Map((db().prepare(`SELECT substr(t.posted, 1, 7) AS m, SUM(t.amount) AS n FROM transactions t JOIN accounts a ON a.id=t.account_id
+    WHERE a.kind='cash' AND t.category='Income' AND t.amount > 0 AND t.posted >= ? GROUP BY m`).all(months[0] + "-01") as { m: string; n: number }[]).map((r) => [r.m, r.n]));
+  const spentBy = new Map((db().prepare(`SELECT substr(posted, 1, 7) AS m, -SUM(amount) AS n FROM transactions WHERE posted >= ? AND (${spendingSql}) GROUP BY m`)
+    .all(months[0] + "-01", ...NOT_SPENDING) as { m: string; n: number }[]).map((r) => [r.m, r.n]));
+  const flows = months.map((m) => ({ month: m, earned: cents(earnedBy.get(m) ?? 0), spent: cents(spentBy.get(m) ?? 0) }));
+
+  const byCat = (from: string) => new Map((db().prepare(`SELECT COALESCE(category, 'Uncategorized') AS c, -SUM(amount) AS n FROM transactions
+    WHERE posted >= ? AND (${spendingSql}) GROUP BY c`).all(from, ...NOT_SPENDING) as { c: string; n: number }[]).map((r) => [r.c, r.n]));
+  const inMonth = byCat(mon + "-01"), inYear = byCat(yr + "-01-01");
+  const targets = (db().prepare("SELECT category, amount, period FROM targets ORDER BY amount DESC").all() as { category: string; amount: number; period: "month" | "year" }[])
+    .map((x) => ({ ...x, spent: cents((x.period === "month" ? inMonth : inYear).get(x.category) ?? 0) }));
+
+  const d = new Date(t + "T00:00:00Z"), y = d.getUTCFullYear();
+  const startOfYear = Date.UTC(y, 0, 1), daysInYear = (Date.UTC(y + 1, 0, 1) - startOfYear) / DAY;
+  const b = budget();
+  const everyday = targets.filter((x) => x.period === "month"), pots = targets.filter((x) => x.period === "year");
+  const everydayPlan = everyday.reduce((s, x) => s + x.amount, 0), potsPlan = pots.reduce((s, x) => s + x.amount, 0) / 12;
+  const now = flows[flows.length - 1];
+  return {
+    today: t,
+    /** How far through the month and the year today is, 0–1, for "on pace" marks. */
+    month_pace: d.getUTCDate() / new Date(Date.UTC(y, d.getUTCMonth() + 1, 0)).getUTCDate(),
+    year_pace: ((d.getTime() - startOfYear) / DAY + 1) / daysInYear,
+    take_home: cents(b.take_home), bills: cents(b.fixed), everyday: cents(everydayPlan), pots: cents(potsPlan),
+    left: cents(b.take_home - b.fixed - everydayPlan - potsPlan),
+    this_month: { earned: now.earned, spent: now.spent, everyday_spent: cents(everyday.reduce((s, x) => s + x.spent, 0)) },
+    targets, flows,
+  };
+}

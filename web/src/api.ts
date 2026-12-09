@@ -56,6 +56,14 @@ export type Spending = {
   year: string[]; scope: string; accounts: { id: string; name: string; kind: string }[];
   n: number; uncategorized: number | null; since: string | null; latest: string | null;
 };
+/** Earned vs spent by month, and spending against each target (GET /api/plan). */
+export type Target = { category: string; amount: number; period: "month" | "year"; spent: number };
+export type Plan = {
+  today: string; month_pace: number; year_pace: number;
+  take_home: number; bills: number; everyday: number; pots: number; left: number;
+  this_month: { earned: number; spent: number; everyday_spent: number };
+  targets: Target[]; flows: { month: string; earned: number; spent: number }[];
+};
 export type Rule = { id: number; pattern: string; category: string };
 export type DebtPoint = { as_of: string; by: Record<string, number>; total: number };
 export type Overview = {
@@ -89,6 +97,7 @@ export const api = {
   keys: () => get<{ keys: AccessKey[] }>("/api/keys").then((d) => d.keys),
   backlog: () => get<{ backlog: BacklogItem[] }>("/api/backlog").then((d) => d.backlog),
   feed: () => get<Feed>("/api/feed"),
+  plan: () => get<Plan>("/api/plan"),
   spending: (months = 6, scope = "all") => get<Spending>(`/api/spending?${new URLSearchParams({ months: String(months), scope })}`),
   transactions: (q: Record<string, string> | URLSearchParams = {}) =>
     get<{ transactions: Txn[]; categories: string[]; summary: { count: number; out: number; in: number } }>(`/api/transactions?${new URLSearchParams(q)}`),

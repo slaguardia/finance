@@ -65,11 +65,16 @@ over instead of duplicating them.
   retirement account fed by Plaid, contributions by month and year (yours vs
   your employer's match and contribution), this year's growth beyond what went
   in, and each paycheck, dividend and move between funds.
-- **Spending**, three pages:
-  - **Overview:** spending by month across every account; click a month to
+- **Spending**, four pages:
+  - **Overview:** earned vs spent by month (what was left, or how far short),
+    then spending by month across every account; click a month to
     see underneath it a donut of every category and that month's transactions
     (categories fixable in place); click a category to list only its
     transactions, such as what's still uncategorized.
+  - **Budget:** take-home split into bills, everyday targets, yearly pots and
+    what's left to save; this month's spending against each monthly target and
+    this year's against each pot, with a mark for an even pace (targets
+    editable in place). The home page shows the month so far and the same split.
   - **Recurring:** income and recurring payments, all editable in place, with
     any payment missing an amount or due date highlighted, the last real charge
     found for each (one click to take its amount), paychecks the feed has seen,
@@ -136,6 +141,7 @@ debt.
 | `transactions` | account, posted date, amount (money out negative), description, payee, memo, merchant code, category and how it was set, notes, feed ids or source document |
 | `investment_activity` | retirement/brokerage activity from the feed: date, type (buy, cash, fee, transfer), the provider's wording, fund, amount |
 | `category_rules` | text to match → category |
+| `targets` | category → amount, a month (everyday cap) or a year (pot) |
 | `activity` | timestamped one-line summary of every change |
 
 ## API
@@ -174,6 +180,9 @@ POST   /api/transactions                 {account_id, document_id?, transactions
 PATCH  /api/transactions/:id             {category?, notes?}  (category null = back to automatic)
 POST   /api/transactions/categorize      {ids, category}
 GET    /api/spending?months=6            by month and category, this month vs usual, top merchants, repeating charges
+GET    /api/plan                         earned vs spent by month, the take-home split, spending against each target
+PUT    /api/targets                      {category, amount, period: month|year}  set (or replace) a target
+DELETE /api/targets/:category
 GET    /api/rules     | POST {pattern, category} | DELETE /:id
 GET    /api/backups | POST /api/backups
 GET    /api/backlog   | POST {title, details?} | PATCH /:id {title?, details?, status?} | DELETE /:id

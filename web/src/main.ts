@@ -11,6 +11,7 @@ import { RecurringView } from "./views/recurring";
 import { DebtView } from "./views/debt";
 import { DocumentsView } from "./views/documents";
 import { SpendingView } from "./views/spending";
+import { BudgetView } from "./views/budget";
 import { TransactionsView } from "./views/transactions";
 import { RulesView } from "./views/rules";
 import { LogView } from "./views/log";
@@ -26,7 +27,7 @@ const routes: Record<string, () => View> = {
   "account/": AccountView,
   "spending": SpendingView,
   "recurring": RecurringView,
-  "budget": RecurringView, // old links
+  "budget": BudgetView,
   "transactions": TransactionsView,
   "rules": RulesView,
   "debt": DebtView,
@@ -48,7 +49,8 @@ const { rerender } = softApp(routes, {
     ] },
     { label: "Spending", href: "#spending", icon: icon("receipt", 18), match: /^(spending|recurring|transactions|rules|budget)$/, children: [
       { label: "Overview", href: "#spending", match: /^spending$/ },
-      { label: "Recurring", href: "#recurring", match: /^(recurring|budget)$/ },
+      { label: "Budget", href: "#budget", match: /^budget$/ },
+      { label: "Recurring", href: "#recurring", match: /^recurring$/ },
       { label: "Transactions", href: "#transactions", match: /^transactions$/ },
       { label: "Rules", href: "#rules", match: /^rules$/ },
     ] },
