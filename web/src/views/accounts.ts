@@ -6,7 +6,7 @@ import { showTransactions } from "./spending";
 import { catColor } from "../cats";
 import { day, h, month, rate, shortMonth, todayIso, usd0, usd2, parseMoney } from "../fmt";
 import { icon } from "../icons";
-import { bankFeed } from "./feed";
+import { bankFeed, syncNow } from "./feed";
 
 const KIND_LABEL: Record<string, string> = {
   cash: "Cash", investment: "Investments", retirement: "Retirement", insurance: "Insurance cash value", card: "Credit cards", loan: "Loans",
@@ -32,7 +32,7 @@ export const AccountsView = (): View => ({
     const kinds = KINDS.filter((k) => accounts.some((a) => a.kind === k));
     const linked = linkedIds(feed);
     el.replaceChildren(
-      pageHead("Accounts", "Everything you track. Tap a total or an account for its details, or a balance to correct it."),
+      h("div", { class: "fn-head-row" }, pageHead("Accounts", "Everything you track. Tap a total or an account for its details, or a balance to correct it."), syncNow(feed)),
       tabs("#accounts"),
       feedNotice(feed),
       tiles(...kinds.map((k) => {
@@ -65,7 +65,7 @@ export const BanksView = (): View => ({
   async mount(el) {
     const [accounts, feed] = await Promise.all([api.accounts(), api.feed()]);
     el.replaceChildren(
-      pageHead("Linked banks", "Banks Plaid updates every day. Match each of their accounts to one of yours."),
+      h("div", { class: "fn-head-row" }, pageHead("Linked banks", "Banks Plaid updates every day. Match each of their accounts to one of yours."), syncNow(feed)),
       tabs("#accounts/banks"),
       ...bankFeed(feed, accounts));
   },

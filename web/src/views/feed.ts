@@ -45,22 +45,28 @@ function slots(feed: Feed): HTMLElement {
   let i = 0;
   const slot = (cls: string, title: string, body: (Node | string)[] = [], style = "") =>
     h("li", { class: `fn-slot ${cls}`, title, style: `--i:${i++};${style}` }, ...body, h("span", { class: "fn-sr" }, title));
-  const sync = button({ label: "Sync now", onClick: async () => {
-    sync.disabled = true;
-    try { await send("POST", "/api/feed/sync"); } catch (e) { alert((e as Error).message); sync.disabled = false; }
-  } });
   return h("section", { class: "fn-card fn-plaid" },
     h("div", { class: "fn-plaid-head" },
       h("div", {},
         h("h2", {}, `${feed.connections_used} of ${feed.connections_free} connections used`),
-        h("p", { class: "fn-muted" }, "Plaid's free plan gives you ten, ever. Removing a bank doesn't give its connection back, so when one stops syncing, use Sign in again.")),
-      feed.connected ? h("div", { class: "fn-plaid-sync" },
-        h("small", { class: "fn-muted" }, feed.last_sync_at ? `Synced ${day(feed.last_sync_at)}` : "Not synced yet", h("br"), "Syncs once a day"), sync) : null),
+        h("p", { class: "fn-muted" }, "Plaid's free plan gives you ten, ever. Removing a bank doesn't give its connection back, so when one stops syncing, use Sign in again."))),
     feed.last_error ? h("p", { class: "fn-warn" }, feed.last_error) : null,
     h("ul", { class: "fn-slots", "aria-label": "Plaid connections" },
       ...feed.banks.map((b) => slot("fn-slot-on", b.institution, [mark(b), h("span", { class: "fn-slot-name", "aria-hidden": "true" }, shortName(b.institution))], bankColor(b))),
       ...Array.from({ length: removed }, () => slot("fn-slot-gone", "Used by a bank you removed")),
       ...Array.from({ length: free }, () => slot("fn-slot-free", "Free"))));
+}
+
+/** When the banks last synced and a button to sync now, for the top of the Accounts pages. The feed also syncs on its own every morning. */
+export function syncNow(feed: Feed): HTMLElement | null {
+  if (!feed.connected) return null;
+  const sync = button({ label: "Sync now", onClick: async () => {
+    sync.disabled = true;
+    sync.textContent = "Syncing…";
+    try { await send("POST", "/api/feed/sync"); } catch (e) { alert((e as Error).message); sync.disabled = false; sync.textContent = "Sync now"; }
+  } });
+  return h("div", { class: "fn-sync" },
+    h("small", { class: "fn-muted" }, feed.last_sync_at ? `Synced ${day(feed.last_sync_at)}` : "Not synced yet", h("br"), "Syncs on its own every morning"), sync);
 }
 
 /** One linked bank: what it brings, how it's doing, and each of its accounts to match. */

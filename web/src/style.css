@@ -142,7 +142,10 @@ a.fn-stmt:hover { filter: brightness(1.25); }
 .fn-plaid-head > div:first-child { flex: 1 1 320px; max-width: 62ch; }
 .fn-plaid-head h2 { margin-bottom: 6px; font-size: 19px; font-weight: 750; letter-spacing: -0.01em; }
 .fn-plaid-head p { margin: 0; font-size: 13.5px; }
-.fn-plaid-sync { display: flex; align-items: center; gap: 12px; text-align: right; line-height: 1.45; }
+/* the page head with "Synced …  Sync now" beside it (Accounts pages) */
+.fn-head-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px 24px; }
+.fn-head-row > .fn-head { flex: 1 1 auto; min-width: 0; }
+.fn-sync { display: flex; align-items: center; gap: 12px; margin-top: 6px; text-align: right; line-height: 1.45; flex: none; }
 .fn-slots { list-style: none; display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 8px; margin: 18px 0 0; padding: 0; }
 .fn-slot { height: 76px; border-radius: 14px; min-width: 0; }
 .fn-slot-on { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 6px;
@@ -197,7 +200,9 @@ a.fn-stmt:hover { filter: brightness(1.25); }
   .fn-slot-on { padding: 4px; }
   .fn-slot-name { display: none; }
   .fn-slot .fn-mark { width: 26px; height: 26px; }
-  .fn-plaid-sync { width: 100%; justify-content: space-between; text-align: left; }
+  .fn-head-row { flex-direction: column; gap: 0; }
+  .fn-head-row > .fn-head { margin-bottom: 14px; }
+  .fn-sync { width: 100%; justify-content: space-between; text-align: left; margin: 0 0 20px; }
   .fn-bank-acct { grid-template-columns: minmax(0, 1fr) auto; }
   .fn-bank-acct .fn-input { grid-column: 1 / -1; }
 }

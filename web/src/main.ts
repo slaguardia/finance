@@ -4,7 +4,7 @@ import "@brainbot/web-toolkit/soft.css";
 import "./style.css";
 import type { View } from "@brainbot/web-toolkit/shell";
 import { softApp } from "@brainbot/web-toolkit/soft";
-import { registerSW } from "@brainbot/web-toolkit/pwa";
+import { registerSW, watchForUpdates } from "@brainbot/web-toolkit/pwa";
 import { OverviewView } from "./views/overview";
 import { AccountsView, AccountView, BanksView, ManualView } from "./views/accounts";
 import { RecurringView } from "./views/recurring";
@@ -61,4 +61,5 @@ const { rerender } = softApp(routes, {
   ],
 });
 registerSW();
+watchForUpdates();
 startLive(rerender);

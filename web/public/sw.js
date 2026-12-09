@@ -53,7 +53,8 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   const url = new URL(req.url);
-  if (req.method !== "GET" || url.pathname.startsWith("/api/") || url.pathname.startsWith("/oauth2/"))
+  // A no-store request (watchForUpdates asking what the latest build is) goes straight to the network.
+  if (req.method !== "GET" || req.cache === "no-store" || url.pathname.startsWith("/api/") || url.pathname.startsWith("/oauth2/"))
     return;
 
   // The HTML document (a navigation) is served NETWORK-FIRST so a new deploy is
