@@ -11,6 +11,7 @@ const KINDS: { value: BankKind; label: string; examples: string; brings: string;
   { value: "bank", label: "Bank account or credit card", examples: "Checking, savings and cards", brings: "Balances and transactions", icon: "wallet", tone: "yes" },
   { value: "loan", label: "Loans", examples: "Student loans and mortgages. A car loan at your bank or credit union comes in with that bank instead", brings: "Balances", icon: "down", tone: "no" },
   { value: "investment", label: "Retirement, HSA or investments", examples: "401(k), IRA, HSA, brokerage", brings: "Balances", icon: "piggy", tone: "accent" },
+  { value: "balance", label: "Balance only", examples: "For one the others can't find, like a HealthEquity HSA", brings: "Balances", icon: "coins", tone: "link" },
 ];
 const kindOf = (k: BankKind) => KINDS.find((x) => x.value === k) ?? KINDS[0];
 const initials = (s: string) => s.split(/[\s-]+/).filter((w) => /^[a-z]/i.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join("");

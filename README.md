@@ -33,7 +33,8 @@ Statements are optional once the bank feed is on. It connects through
 connections, and removing one doesn't give it back): you sign up for a Plaid
 developer account, paste its client ID and Production secret on Accounts →
 Linked banks, add each bank through Plaid Link (bank or card, student loan, or
-retirement/investment account), and match each feed account to one of yours.
+retirement/investment account, or balance only for one
+Plaid lists under nothing else, like HealthEquity), and match each feed account to one of yours.
 Once a day the app logs each matched account's balance (one point per month,
 the latest wins, and a balance typed or filed from a statement that day wins
 over the feed's) and pulls new transactions for cash and card accounts, and
@@ -162,7 +163,7 @@ GET    /api/documents/export?since=YYYY-MM-DD   every stored statement since tha
 POST   /api/import                       {accounts, balances, notes, recurring, income, documents, source?}
 GET    /api/feed                         bank feed status, linked banks and their accounts (never keys or tokens)
 PUT    /api/feed/keys                    {client_id, secret}  check and save the Plaid keys
-POST   /api/feed/link-token              {kind: bank|loan|investment, item_id?}  a Plaid Link token (item_id = sign in again)
+POST   /api/feed/link-token              {kind: bank|loan|investment|balance, item_id?}  a Plaid Link token (item_id = sign in again)
 POST   /api/feed/banks                   {public_token, institution, kind}  link a bank Link returned, then sync
 DELETE /api/feed/banks/:item_id          unlink one bank at Plaid (ends its billing)
 POST   /api/feed/sync                    pull now (at most once a minute; it also runs daily after FEED_HOUR)

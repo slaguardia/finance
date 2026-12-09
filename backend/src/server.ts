@@ -366,7 +366,7 @@ export function createApp() {
 
   // --- the bank feed (Plaid); the keys and access tokens never leave feed.ts ---
   const feed = <T>(p: Promise<T>) => p.catch((e) => { throw e instanceof FeedError ? new Bad(e.message) : e; });
-  const kindOf = (v: unknown): BankKind => (v === "loan" || v === "investment" ? v : "bank");
+  const kindOf = (v: unknown): BankKind => (v === "loan" || v === "investment" || v === "balance" ? v : "bank");
   app.get("/api/feed", (_req, res) => res.json(feedStatus()));
   app.put("/api/feed/keys", wrap(async (req, res) => {
     await feed(saveKeys(String(need(req.body.client_id, "client_id")), String(need(req.body.secret, "secret"))));
