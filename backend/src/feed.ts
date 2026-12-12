@@ -13,7 +13,8 @@ import { addTransactions, categorize, type NewTxn } from "./transactions";
 
 /**
  * What a linked bank is for: a bank or card (transactions), a student loan or an investment account (balances only),
- * or "balance" for one Plaid only reads balances from (e.g. HealthEquity), linked through Auth since it offers nothing else.
+ * or "balance" for one Plaid only reads balances from (e.g. HealthEquity), linked through Identity: it accepts any account type,
+ * where Auth only takes checking and savings and so hides an HSA.
  */
 export type BankKind = "bank" | "loan" | "investment" | "balance";
 type Item = {
@@ -40,7 +41,7 @@ const BASE = "https://production.plaid.com";
 export const FREE_CONNECTIONS = 10;
 /** Errors only the owner can fix, by signing in again through Link. */
 const SIGN_IN = new Set(["ITEM_LOGIN_REQUIRED", "INVALID_CREDENTIALS", "INVALID_MFA", "INVALID_OTP", "PASSWORD_RESET_REQUIRED", "USER_SETUP_REQUIRED", "ITEM_LOCKED", "ACCESS_NOT_GRANTED", "PENDING_DISCONNECT"]);
-const PRODUCTS: Record<BankKind, string> = { bank: "transactions", loan: "liabilities", investment: "investments", balance: "auth" };
+const PRODUCTS: Record<BankKind, string> = { bank: "transactions", loan: "liabilities", investment: "investments", balance: "identity" };
 
 const file = () => path.join(config.dataDir, "plaid.json");
 const load = (): Conn | null => { try { return JSON.parse(fs.readFileSync(file(), "utf8")); } catch { return null; } };

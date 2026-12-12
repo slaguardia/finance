@@ -382,6 +382,12 @@ export function createApp() {
     changed(`Linked ${name || "a bank"} to the bank feed. ${feedSummary(r)}`);
     res.json({ ...r, ...feedStatus() });
   }));
+  // Link reports its errors in the browser; keep them in the log so they can be looked at later.
+  app.post("/api/feed/link-error", wrap((req, res) => {
+    const what = [req.body.institution, req.body.error_code, req.body.message].map((v) => String(v ?? "").slice(0, 200)).filter(Boolean);
+    changed(`Plaid Link failed: ${what.join(" · ") || "no details"}`);
+    res.json({ ok: true });
+  }));
   app.get("/api/feed/banks/:item_id/logo", (req, res) => {
     const png = bankLogo(req.params.item_id);
     if (!png) return res.status(404).end();

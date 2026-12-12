@@ -158,8 +158,9 @@ function keysForm(): HTMLElement {
 // Plaid Link must load from Plaid's own CDN (it can't be bundled).
 type LinkHandler = { open(): void; destroy(): void };
 type LinkMeta = { institution: { name: string } | null };
+type LinkError = { error_code: string; error_message: string; display_message: string | null } | null;
 declare global {
-  interface Window { Plaid?: { create(o: { token: string; onSuccess(publicToken: string, meta: LinkMeta): void; onExit(): void }): LinkHandler } }
+  interface Window { Plaid?: { create(o: { token: string; onSuccess(publicToken: string, meta: LinkMeta): void; onExit(err: LinkError, meta: LinkMeta): void }): LinkHandler } }
 }
 let loading: Promise<void> | null = null;
 const loadLink = () => loading ??= new Promise<void>((ok, bad) => {
@@ -180,7 +181,13 @@ async function openLink(kind: BankKind, item_id?: string): Promise<void> {
         (item_id ? send("POST", "/api/feed/sync") : send("POST", "/api/feed/banks", { public_token, institution: meta.institution?.name ?? "", kind }))
           .catch((e) => alert(e.message));
       },
-      onExit: () => link.destroy(),
+      onExit: (err, meta) => {
+        link.destroy();
+        if (!err) return;
+        const message = err.display_message || err.error_message;
+        send("POST", "/api/feed/link-error", { institution: meta.institution?.name, error_code: err.error_code, message }).catch(() => {});
+        alert(`Plaid couldn't link ${meta.institution?.name ?? "the bank"}: ${message}`);
+      },
     });
     link.open();
   } catch (e) { alert((e as Error).message); }
