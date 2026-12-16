@@ -6,7 +6,12 @@ import { config } from "./config";
 
 export const filesDir = path.join(config.dataDir, "files");
 
+/**
+ * Foreign keys are off while migrating (they can't be switched inside a transaction), so a migration
+ * can rebuild a table others point at without cascading deletes; each one must leave them all intact.
+ */
 function applyMigrations(db: Database.Database): void {
+  db.pragma("foreign_keys = OFF"); // better-sqlite3 turns them on by default
   db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT (datetime('now')))`);
   const dir = path.join(__dirname, "..", "migrations");
   const files = fs.readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
@@ -16,6 +21,8 @@ function applyMigrations(db: Database.Database): void {
     const sql = fs.readFileSync(path.join(dir, f), "utf8");
     db.transaction(() => {
       db.exec(sql);
+      const broken = db.pragma("foreign_key_check") as unknown[];
+      if (broken.length) throw new Error(`migration ${f} left ${broken.length} broken references`);
       db.prepare("INSERT INTO schema_migrations (name) VALUES (?)").run(f);
     })();
     console.log(`[store] applied migration ${f}`);
@@ -29,8 +36,8 @@ export function db(): Database.Database {
   _db = new Database(path.join(config.dataDir, "finance.db"));
   _db.pragma("journal_mode = WAL");
   _db.pragma("busy_timeout = 5000");
-  _db.pragma("foreign_keys = ON");
   applyMigrations(_db);
+  _db.pragma("foreign_keys = ON");
   return _db;
 }
 

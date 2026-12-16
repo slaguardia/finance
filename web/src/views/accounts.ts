@@ -9,12 +9,12 @@ import { icon } from "../icons";
 import { bankFeed, syncNow } from "./feed";
 
 const KIND_LABEL: Record<string, string> = {
-  cash: "Cash", investment: "Investments", retirement: "Retirement", insurance: "Insurance cash value", card: "Credit cards", loan: "Loans",
+  cash: "Cash", investment: "Investments", retirement: "Retirement", health: "Health savings", insurance: "Insurance cash value", card: "Credit cards", loan: "Loans",
 };
 const KINDS = Object.keys(KIND_LABEL);
 /** Each kind gets its own color and icon, so the groups read apart at a glance. */
-export const KIND_TONE: Record<string, Tone> = { cash: "yes", investment: "link", retirement: "accent", insurance: "link", card: "maybe", loan: "no" };
-export const KIND_ICON: Record<string, string> = { cash: "wallet", investment: "up", retirement: "piggy", insurance: "shield", card: "card", loan: "down" };
+export const KIND_TONE: Record<string, Tone> = { cash: "yes", investment: "link", retirement: "accent", health: "yes", insurance: "link", card: "maybe", loan: "no" };
+export const KIND_ICON: Record<string, string> = { cash: "wallet", investment: "up", retirement: "piggy", health: "heart", insurance: "shield", card: "card", loan: "down" };
 
 export const isDone = (a: Account) => !!a.closed || (a.kind === "loan" && a.balance === 0);
 const sum = (as: Account[]) => as.reduce((s, a) => s + (a.balance ?? 0), 0);

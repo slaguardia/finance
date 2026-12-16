@@ -144,7 +144,7 @@ function server(): McpServer {
     description: "Add an account that a document shows but the record doesn't have yet. Then log_balance it.",
     inputSchema: {
       id: z.string().regex(/^[a-z0-9-]+$/, "lowercase-with-dashes").describe("Short slug, e.g. ally-savings"),
-      name: z.string(), kind: z.enum(["cash", "investment", "retirement", "insurance", "card", "loan"]),
+      name: z.string(), kind: z.enum(["cash", "investment", "retirement", "health", "insurance", "card", "loan"]),
       institution: z.string().optional(), last4: z.string().regex(/^\d{4}$/, "last 4 digits only").optional(), notes: z.string().optional(),
     },
   }, (a) => reply(api("POST", "/api/accounts", defined(a))));
