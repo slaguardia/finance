@@ -3,7 +3,7 @@
 const FIXED: Record<string, string> = {
   Groceries: "var(--yes)", Dining: "var(--link)", Shopping: "var(--accent)", Gas: "var(--maybe)", Travel: "var(--cat-fitness)",
   Coffee: "var(--cat-fees)", Car: "var(--cat-debt)", Transport: "var(--cat-insurance)", Subscriptions: "var(--cat-subscription)",
-  Utilities: "var(--cat-utilities)", Health: "var(--cat-membership)", Fitness: "var(--cat-teal)", Entertainment: "var(--cat-business)",
+  Utilities: "var(--cat-utilities)", Health: "var(--cat-membership)", Fitness: "var(--cat-teal)", Fun: "var(--cat-business)",
   Housing: "var(--cat-rent)", Bills: "var(--cat-sky)", Fees: "var(--cat-gold)", Gifts: "var(--cat-rose)", Other: "var(--cat-other)",
   Transfer: "var(--fg-muted)", Income: "var(--yes)",
 };
