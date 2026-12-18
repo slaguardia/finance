@@ -11,7 +11,7 @@ export type NewTxn = {
 };
 
 /** The usual categories (others are allowed). The last two aren't spending. */
-export const CATEGORIES = ["Groceries", "Dining", "Gas", "Car", "Transport", "Travel", "Shopping", "Subscriptions", "Utilities", "Health", "Fitness",
+export const CATEGORIES = ["Groceries", "Dining", "Gas", "Car", "Transport", "Travel", "Shopping", "Subscriptions", "Utilities", "Health & wellness",
   "Fun", "Housing", "Bills", "Fees", "Gifts", "Other", "Transfer", "Income"];
 /** Categories that aren't spending. */
 export const NOT_SPENDING = ["Transfer", "Income"];
@@ -25,8 +25,8 @@ const MCC: [RegExp, string][] = [
   [/^(3\d{3}|4511|4722|7011|7012)$/, "Travel"],
   [/^(4814|4899|4900)$/, "Utilities"],
   [/^(5815|5816|5817|5818)$/, "Subscriptions"],
-  [/^(5912|8011|8021|8031|8041|8042|8043|8049|8050|8062|8071|8099)$/, "Health"],
-  [/^(7941|7997)$/, "Fitness"],
+  [/^(5912|8011|8021|8031|8041|8042|8043|8049|8050|8062|8071|8099)$/, "Health & wellness"],
+  [/^(7230|7298|7941|7997)$/, "Health & wellness"],
   [/^(7832|7922|7929|7991|7994|7996|7999)$/, "Fun"],
   [/^(5300|5310|5311|5331|5399|5651|5691|5699|5732|5734|5940|5941|5942|5945|5999|5200|5251|5712|5719)$/, "Shopping"],
 ];

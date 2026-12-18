@@ -280,7 +280,7 @@ const STOP = new Set(["loan", "bill", "bills", "payment", "monthly", "annual", "
  */
 export function recurringCharges(r: { name: string; amount: number | null; category: string | null; frequency: string }) {
   const since = new Date(Date.parse(today()) - 400 * DAY).toISOString().slice(0, 10);
-  const out = db().prepare(`SELECT t.posted, t.amount, t.description, t.payee, t.category, a.name AS account FROM transactions t JOIN accounts a ON a.id=t.account_id
+  const out = db().prepare(`SELECT t.id, t.posted, t.amount, t.description, t.payee, t.category, a.name AS account FROM transactions t JOIN accounts a ON a.id=t.account_id
     WHERE t.posted >= ? AND t.amount < 0 AND (t.category IS NULL OR t.category != 'Transfer') ORDER BY t.posted DESC`).all(since) as (Txn & { account: string })[];
   // Yearly bills are matched tightly (a 5% window catches any shop with a similar total); monthly ones drift a little.
   const often = ["weekly", "biweekly", "monthly"].includes(r.frequency);
@@ -301,7 +301,7 @@ export function recurringCharges(r: { name: string; amount: number | null; categ
     const exact = out.filter((t) => Math.abs(-t.amount - r.amount!) < 0.01);
     if (exact.length >= 3) best = exact;
   }
-  return best.slice(0, 13).map((t) => ({ posted: t.posted, amount: cents(-t.amount), account: t.account }));
+  return best.slice(0, 13).map((t) => ({ id: t.id, posted: t.posted, amount: cents(-t.amount), account: t.account }));
 }
 
 /** Paychecks and other money in, by source, over the last four months of cash accounts. */
@@ -423,8 +423,11 @@ export function plan() {
     .all(months[0] + "-01", ...NOT_SPENDING) as { m: string; n: number }[]).map((r) => [r.m, r.n]));
   const flows = months.map((m) => ({ month: m, earned: cents(earnedBy.get(m) ?? 0), spent: cents(spentBy.get(m) ?? 0) }));
 
+  // A bill is budgeted as a bill, so its charges don't also count against a target (the gym under Health & wellness).
+  const billIds = JSON.stringify((db().prepare("SELECT name, amount, category, frequency FROM recurring WHERE active=1").all() as Parameters<typeof recurringCharges>[0][])
+    .flatMap((r) => recurringCharges(r).map((c) => c.id)));
   const byCat = (from: string) => new Map((db().prepare(`SELECT COALESCE(category, 'Uncategorized') AS c, -SUM(amount) AS n FROM transactions
-    WHERE posted >= ? AND (${spendingSql}) GROUP BY c`).all(from, ...NOT_SPENDING) as { c: string; n: number }[]).map((r) => [r.c, r.n]));
+    WHERE posted >= ? AND (${spendingSql}) AND id NOT IN (SELECT value FROM json_each(?)) GROUP BY c`).all(from, ...NOT_SPENDING, billIds) as { c: string; n: number }[]).map((r) => [r.c, r.n]));
   const inMonth = byCat(mon + "-01"), inYear = byCat(yr + "-01-01");
   const targets = (db().prepare("SELECT category, amount, period FROM targets ORDER BY amount DESC").all() as { category: string; amount: number; period: "month" | "year" }[])
     .map((x) => ({ ...x, spent: cents((x.period === "month" ? inMonth : inYear).get(x.category) ?? 0) }));

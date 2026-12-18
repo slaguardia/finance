@@ -198,7 +198,7 @@ function paychecks(deposits: Deposit[]): HTMLElement | null {
 }
 
 /** Everyday spending that happens to repeat (the same lunch spot every month) isn't a bill. */
-const EVERYDAY = new Set(["Dining", "Coffee", "Groceries", "Gas", "Shopping", "Transport", "Travel", "Gifts", "Health"]);
+const EVERYDAY = new Set(["Dining", "Coffee", "Groceries", "Gas", "Shopping", "Transport", "Travel", "Gifts", "Health & wellness"]);
 
 /** Charges that came back three or more months running but aren't a payment here yet. */
 function untracked(sp: Spending, recurring: Recurring[]): HTMLElement | null {
