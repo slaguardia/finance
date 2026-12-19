@@ -1,11 +1,13 @@
 // One dropdown for the spending pages: a button that opens a list, with an optional search box, single or
 // multi-select, and (for categories) "Create …" for a name that doesn't exist yet. Lives on <body> so a table
-// can't clip it.
+// can't clip it. On a phone it's a sheet from the bottom instead, so the keyboard and zoom don't fight it.
 import { h } from "./fmt";
 
 export type Item = { value: string; label: string; color?: string };
 
 type Menu = {
+  /** What's being picked ("Category for Uber, Dec 3"); the phone sheet shows it on top. */
+  title: string;
   items: Item[];
   selected: string[];
   multi?: boolean;
@@ -20,14 +22,20 @@ let close: (() => void) | null = null; // the menu that's open, if any
 
 export function openMenu(anchor: HTMLElement, m: Menu) {
   close?.();
-  const sel = new Set(m.selected);
+  const sel = new Set(m.selected), sheet = matchMedia("(max-width: 760px)").matches;
   const search = m.search ? h("input", { class: "fn-input", type: "search", placeholder: m.create ? "Search or create" : "Search", "aria-label": "Search", autocomplete: "off" }) as HTMLInputElement : null;
   const list = h("ul", { class: "fn-pop-list", role: "listbox", ...(m.multi ? { "aria-multiselectable": "true" } : {}) });
-  const pop = h("div", { class: "fn-pop" }, search, list);
+  const pop = h("div", { class: `fn-pop${sheet ? " fn-pop-sheet" : ""}`, role: "dialog", "aria-label": m.title },
+    sheet ? h("div", { class: "fn-pop-head" }, m.title) : null, search, list);
+  const backdrop = sheet ? h("div", { class: "fn-pop-backdrop", "aria-hidden": "true" }) : null;
+  // The sheet rides above the phone keyboard: keep its bottom on the visible part of the screen.
+  const vv = window.visualViewport;
+  const fit = () => { if (vv) { pop.style.bottom = `${Math.max(0, innerHeight - vv.height - vv.offsetTop)}px`; pop.style.maxHeight = `${vv.height * 0.85}px`; } };
   let rows: { item: Item; el: HTMLElement }[] = [], active = 0;
 
   const shut = () => {
-    pop.remove(); document.removeEventListener("pointerdown", outside, true); window.removeEventListener("resize", shut);
+    pop.remove(); backdrop?.remove(); document.removeEventListener("pointerdown", outside, true); window.removeEventListener("resize", shut);
+    vv?.removeEventListener("resize", fit); vv?.removeEventListener("scroll", fit);
     anchor.setAttribute("aria-expanded", "false"); close = null;
   };
   const outside = (e: Event) => { if (!pop.contains(e.target as Node) && !anchor.contains(e.target as Node)) shut(); };
@@ -70,17 +78,25 @@ export function openMenu(anchor: HTMLElement, m: Menu) {
   search?.addEventListener("input", () => fill());
   pop.tabIndex = -1;
 
-  const r = anchor.getBoundingClientRect(), w = Math.min(Math.max(240, r.width), window.innerWidth - 16);
-  pop.style.width = `${w}px`;
-  pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - w - 8)) + window.scrollX}px`;
-  pop.style.top = `${r.bottom + 6 + window.scrollY}px`;
-  document.body.append(pop);
+  if (sheet) {
+    // Opening the keyboard resizes the window, so the sheet only closes from the backdrop, a pick or Escape.
+    backdrop!.addEventListener("click", shut);
+    document.body.append(backdrop!, pop);
+    fit(); vv?.addEventListener("resize", fit); vv?.addEventListener("scroll", fit);
+  } else {
+    const r = anchor.getBoundingClientRect(), w = Math.min(Math.max(240, r.width), window.innerWidth - 16);
+    pop.style.width = `${w}px`;
+    pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - w - 8)) + window.scrollX}px`;
+    pop.style.top = `${r.bottom + 6 + window.scrollY}px`;
+    document.body.append(pop);
+    document.addEventListener("pointerdown", outside, true);
+    window.addEventListener("resize", shut);
+  }
   fill();
   anchor.setAttribute("aria-expanded", "true");
-  document.addEventListener("pointerdown", outside, true);
-  window.addEventListener("resize", shut);
   close = shut;
-  (search ?? pop).focus();
+  // On a phone the keyboard waits until the search box is tapped.
+  (sheet ? pop : search ?? pop).focus({ preventScroll: true });
 }
 
 /** A filter: looks like an input, shows what's picked ("All accounts", "Dining", "3 categories"). */
@@ -94,7 +110,7 @@ export function filterSelect(o: { items: Item[]; selected: string[]; multi?: boo
     b.setAttribute("aria-label", `${o.aria}: ${text.textContent}`);
   };
   show();
-  b.addEventListener("click", () => openMenu(b, { items: o.items, selected: sel, multi: o.multi, search: o.search,
+  b.addEventListener("click", () => openMenu(b, { title: o.aria, items: o.items, selected: sel, multi: o.multi, search: o.search,
     change: (v) => { sel = o.multi ? v : v.filter((x) => x !== ""); show(); o.change(sel); } }));
   return b;
 }
@@ -105,7 +121,7 @@ export function categoryTag(o: { current: string | null; categories: string[]; c
   const b = h("button", { type: "button", class: `fn-tag${!o.label && !o.current ? " fn-tag-none" : ""}`, "aria-haspopup": "listbox", "aria-expanded": "false",
     "aria-label": `${o.aria}: ${text}`, ...(o.current && !o.label ? { style: `--c:${o.color(o.current)}` } : {}) },
     h("span", {}, text), h("span", { class: "fn-tag-caret", "aria-hidden": "true" })) as HTMLButtonElement;
-  b.addEventListener("click", () => openMenu(b, {
+  b.addEventListener("click", () => openMenu(b, { title: o.aria,
     items: [{ value: "", label: "Uncategorized (automatic)" }, ...o.categories.map((c) => ({ value: c, label: c, color: o.color(c) }))],
     selected: o.label ? [] : [o.current ?? ""], search: true, create: true,
     change: async ([v]) => {

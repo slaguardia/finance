@@ -76,6 +76,8 @@ export function categorize(): void {
       const mcc = r.mcc ? MCC.find(([re]) => re.test(r.mcc!))?.[1] : undefined;
       const [category, source] = rule ? [rule.category, "rule"]
         : transfers.has(r.id) ? ["Transfer", "auto"]
+        // A card payment whose other half hasn't posted yet (or comes from an account the feed can't see).
+        : r.kind === "card" && r.amount > 0 && /\bpayment\b/.test(text) ? ["Transfer", "auto"]
         : r.kind === "cash" && r.amount > 0 ? ["Income", "auto"]
         : mcc ? [mcc, "mcc"] : [null, null];
       set.run(category, source, r.id);

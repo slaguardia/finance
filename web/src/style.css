@@ -74,7 +74,7 @@ a.fn-stmt:hover { filter: brightness(1.25); }
 :root {
   --cat-rent: #fb923c; --cat-utilities: #34d399; --cat-insurance: #7aa9ff; --cat-debt: #ef6464; --cat-subscription: #8b6dff;
   --cat-business: #e879f9; --cat-fitness: #22d3ee; --cat-membership: #a3e635; --cat-fees: #c8a27a; --cat-other: #9099a8;
-  --cat-teal: #2dd4bf; --cat-rose: #fb7185; --cat-gold: #facc15; --cat-sky: #38bdf8; /* spare colors for spending categories (cats.ts) */
+  --cat-teal: #2dd4bf; --cat-silver: #cbd5e1; --cat-rose: #fb7185; --cat-gold: #facc15; --cat-sky: #38bdf8; /* spare colors for spending categories (cats.ts) */
 }
 .c-rent { --c: var(--cat-rent); }
 .c-utilities { --c: var(--cat-utilities); }
@@ -323,3 +323,13 @@ a.fn-stmt:hover { filter: brightness(1.25); }
 }
 .fn-tag-static { cursor: default; }
 .fn-tag-static:hover { background: color-mix(in srgb, var(--c) 15%, transparent); }
+
+/* On a phone a menu is a sheet from the bottom: big rows, and a 16px search box so the browser doesn't zoom. */
+.fn-pop-backdrop { position: fixed; inset: 0; z-index: 49; background: rgba(0, 0, 0, 0.55); touch-action: none; animation: tk-fade var(--dur-base) var(--ease) backwards; }
+.fn-pop-sheet { position: fixed; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; max-height: 85vh; box-sizing: border-box;
+  border: none; border-radius: 22px 22px 0 0; padding: 8px 12px max(14px, env(safe-area-inset-bottom)); animation: tk-sheet-in var(--dur-slow) var(--ease) backwards; }
+.fn-pop-sheet:focus { outline: none; }
+.fn-pop-head { padding: 8px 6px 10px; font-weight: 700; font-size: 15px; color: var(--fg); }
+.fn-pop-sheet .fn-input { font-size: 16px; padding: 10px 12px; }
+.fn-pop-sheet .fn-pop-list { flex: 1 1 auto; min-height: 0; max-height: none; overscroll-behavior: contain; }
+.fn-pop-sheet .fn-pop-item { min-height: 44px; font-size: 15px; }
