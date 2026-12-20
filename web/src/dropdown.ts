@@ -121,12 +121,21 @@ export function categoryTag(o: { current: string | null; categories: string[]; c
   const b = h("button", { type: "button", class: `fn-tag${!o.label && !o.current ? " fn-tag-none" : ""}`, "aria-haspopup": "listbox", "aria-expanded": "false",
     "aria-label": `${o.aria}: ${text}`, ...(o.current && !o.label ? { style: `--c:${o.color(o.current)}` } : {}) },
     h("span", {}, text), h("span", { class: "fn-tag-caret", "aria-hidden": "true" })) as HTMLButtonElement;
+  // Show the pick right away; the saved list redraws a moment later. A failed save puts the old one back.
+  const paint = (c: string | null) => {
+    if (o.label) return;
+    (b.firstChild as HTMLElement).textContent = c ?? "Uncategorized";
+    b.classList.toggle("fn-tag-none", !c);
+    if (c) b.style.setProperty("--c", o.color(c)); else b.style.removeProperty("--c");
+    b.setAttribute("aria-label", `${o.aria}: ${c ?? "Uncategorized"}`);
+  };
   b.addEventListener("click", () => openMenu(b, { title: o.aria,
     items: [{ value: "", label: "Uncategorized (automatic)" }, ...o.categories.map((c) => ({ value: c, label: c, color: o.color(c) }))],
     selected: o.label ? [] : [o.current ?? ""], search: true, create: true,
     change: async ([v]) => {
+      paint(v || null);
       b.disabled = true;
-      await o.pick(v || null).catch((e) => alert(e.message));
+      await o.pick(v || null).catch((e) => { paint(o.current); alert(e.message); });
       b.disabled = false;
     },
   }));
